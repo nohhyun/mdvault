@@ -42,5 +42,5 @@
   await new Promise((r) => setTimeout(r, 300));
   field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   await new Promise((r) => setTimeout(r, 700));
-  await invoke("save_session", { session: { tabs: [JSON.stringify(out)], active: null, mode: "split" } });
+  await invoke("save_session", { session: { tabs: [JSON.stringify(out)], active: null } });
 })();

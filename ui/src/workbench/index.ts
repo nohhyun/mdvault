@@ -31,6 +31,8 @@ export interface Viewer {
   goTo(at: Location): void;
   find?(): void;
   focus?(): void;
+  /** Switches between reading and editing, if the viewer has both. */
+  toggleEdit?(): void;
   destroy(): unknown;
 }
 
@@ -39,9 +41,6 @@ export interface OpenRequest {
   at?: Location;
   newTab?: boolean;
 }
-
-export type Mode = "edit" | "split" | "preview";
-const MODES: Mode[] = ["edit", "split", "preview"];
 
 interface Tab {
   path: string;
@@ -55,7 +54,6 @@ interface Command {
 
 type Events = {
   active: string | null;
-  mode: Mode;
   tree: TreeEntry[];
   /** Asks the tree to show a folder or file. */
   showInTree: string;
@@ -69,7 +67,6 @@ export const title = (path: string) => baseName(path).replace(/\.md$/i, "");
 /** Layout, tabs, commands and shortcuts. Knows nothing about particular features or viewers. */
 export class Workbench extends Emitter<Events> {
   files = new Map<string, Kind>();
-  mode: Mode = "split";
   #entries: TreeEntry[] = [];
   #names = new Map<string, number>();
   #tabs: Tab[] = [];
@@ -93,7 +90,7 @@ export class Workbench extends Emitter<Events> {
   #right = h("aside.right", { hidden: true });
   #status = h("div.status");
   #saveSession = debounce(300, () => {
-    const session = { tabs: this.#tabs.map((t) => t.path), active: this.active, mode: this.mode };
+    const session = { tabs: this.#tabs.map((t) => t.path), active: this.active };
     this.api.saveSession(session).catch(() => {});
   });
 
@@ -141,10 +138,7 @@ export class Workbench extends Emitter<Events> {
     this.command("back", { keys: "mod+[", run: () => this.#travel(-1) });
     this.command("forward", { keys: "mod+]", run: () => this.#travel(1) });
     this.command("find", { keys: "mod+f", run: () => this.#viewer?.find?.() });
-    this.command("cycle-mode", {
-      keys: "mod+e",
-      run: () => this.setMode(MODES[(MODES.indexOf(this.mode) + 1) % MODES.length]!),
-    });
+    this.command("toggle-edit", { keys: "mod+e", run: () => this.#viewer?.toggleEdit?.() });
   }
 
   /** Called once, after features are registered. */
@@ -152,8 +146,7 @@ export class Workbench extends Emitter<Events> {
     this.#ctx = ctx;
     for (const feature of features) feature(ctx);
     await this.refreshTree();
-    const { tabs, active, mode } = this.api.info.session;
-    if (MODES.includes(mode as Mode)) this.setMode(mode as Mode);
+    const { tabs, active } = this.api.info.session;
     this.#tabs = tabs.map((path) => ({ path }));
     if (active !== null && tabs.includes(active)) await this.openFile({ path: active });
     else await this.#show(-1);
@@ -219,12 +212,6 @@ export class Workbench extends Emitter<Events> {
   ask = ask;
   contextMenu(e: MouseEvent, items: MenuItem[]): void {
     contextMenu(e, items, (failure) => this.notice(describe(failure), { bad: true }));
-  }
-
-  setMode(mode: Mode): void {
-    this.mode = mode;
-    this.emit("mode", mode);
-    this.#saveSession();
   }
 
   // ---- Files and tabs

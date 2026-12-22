@@ -32,8 +32,9 @@
     field.dispatchEvent(new Event("input"));
     await until(`choice for ${query}`, () => $(".choice")?.textContent.includes(query));
     field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-    await until(`${query} open`, () => $('.tab[aria-selected="true"]')?.textContent.includes(query) && $(".cm-content"));
+    await until(`${query} open`, () => $('.tab[aria-selected="true"]')?.textContent.includes(query) && $(".doc-bar"));
   };
+  const showing = () => ($(".viewer").dataset.show);
   const type = (text) => {
     $(".cm-content").focus();
     document.execCommand("insertText", false, text);
@@ -44,12 +45,69 @@
   await invoke("create_note", { vaultId, note: "smoke/one.md", text: "" });
   await invoke("create_note", { vaultId, note: "smoke/two.md", text: "# Two\n\n[to one](one.md)\n\n![pic](pic.png)\n\n```js\nconst a = 1;\n```\n\n| a | b |\n|--|--:|\n| x | 1 |\n\n![web](https://example.com/x.png)\n" });
   await step("open from the switcher", () => goTo("two"));
+  await step("opens formatted, without an editor", () => {
+    if (showing() !== "formatted" || $(".cm-editor")) throw new Error("editor is there");
+    const edit = $(".edit").getBoundingClientRect();
+    const pane = $(".pane").getBoundingClientRect();
+    if (edit.left - pane.left > 20 || edit.top - pane.top > 20) throw new Error("button isn't top left");
+  });
   await step("preview renders", () => until("table", () => $(".preview td")?.textContent === "x"));
   await step("local image loads", () => until("image", () => $(".preview img")?.naturalWidth > 0 && `${$(".preview img").naturalWidth} px`));
   await step("web image is blocked", () => {
     if (!$(".blocked-image") || document.querySelectorAll(".preview img").length !== 1) throw new Error("not blocked");
   });
   await step("code is highlighted", () => until("keyword", () => $(".preview .tok-keyword")?.textContent === "const"));
+  await step("find in the formatted note", async () => {
+    key("f");
+    const field = $(".find input");
+    field.value = "to one";
+    field.dispatchEvent(new Event("input"));
+    if ($(".find .hint").textContent !== "1 of 1") throw new Error($(".find .hint").textContent);
+    if (CSS.highlights.get("found")?.size !== 1) throw new Error("not painted");
+    if (showing() !== "formatted") throw new Error("left the formatted view");
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  await step("Edit shows only the source, Done only the note", async () => {
+    $(".edit").click();
+    await until("source", () => $(".cm-content")?.textContent.includes("[to one](one.md)"));
+    if ($(".preview").offsetHeight || !$(".source").offsetHeight) throw new Error("wrong side");
+    $(".edit").click();
+    if (!$(".preview").offsetHeight || $(".source").offsetHeight) throw new Error("wrong side after Done");
+  });
+  await step("keeps the place between the two", async () => {
+    const text = Array.from({ length: 400 }, (_, i) => `Paragraph ${i} ${"word ".repeat(i % 60)}`).join("\n\n");
+    await invoke("create_note", { vaultId, note: "smoke/long.md", text });
+    await until("listed", async () => (await invoke("tree", { vaultId })).some((e) => e.path === "smoke/long.md"));
+    await goTo("long");
+    await until("rendered", () => $(".preview").scrollHeight > 5000);
+    await wait(200);
+    const top = (selector, box) => {
+      const edge = $(box).getBoundingClientRect().top;
+      const line = [...document.querySelectorAll(selector)].find((e) => e.textContent.startsWith("Paragraph") && e.getBoundingClientRect().bottom > edge + 5);
+      return Number(/\d+/.exec(line.textContent)[0]);
+    };
+    $(".preview").scrollTop = $(".preview").scrollHeight / 2;
+    await wait(200);
+    const read = top(".preview p", ".preview");
+    $(".edit").click();
+    await wait(300);
+    const edited = top(".cm-line", ".cm-scroller");
+    $(".cm-scroller").scrollTop += 3000;
+    await wait(300);
+    const further = top(".cm-line", ".cm-scroller");
+    $(".edit").click();
+    await wait(300);
+    const back = top(".preview p", ".preview");
+    $(".edit").click();
+    await wait(300);
+    const again = top(".cm-line", ".cm-scroller");
+    $(".edit").click();
+    const all = `${read} -> ${edited}, ${further} -> ${back} -> ${again}`;
+    if (Math.abs(read - edited) > 2 || Math.abs(further - back) > 1 || again !== further || further <= edited) throw new Error(all);
+    await goTo("two");
+    await until("two again", () => $(".preview a.internal"));
+    return all;
+  });
   await step("link opens a note", async () => {
     $(".preview a.internal").click();
     await until("one", () => $('.tab[aria-selected="true"]').textContent.includes("one"));

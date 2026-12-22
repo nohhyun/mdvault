@@ -16,7 +16,7 @@ export class FakeVault implements Api {
     for (const [path, text] of Object.entries(files)) this.files.set(path, text);
     this.info = {
       id: 1, name: "sample", root: "/sample", readOnly: false, ready: true, interrupted: null,
-      session: { tabs: [], active: null, mode: "split" }, ...info,
+      session: { tabs: [], active: null }, ...info,
     };
   }
 

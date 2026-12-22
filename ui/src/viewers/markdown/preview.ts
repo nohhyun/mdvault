@@ -6,13 +6,13 @@ import type { Doc } from "../../documents";
 import { debounce, h } from "../../dom";
 import { type AppContext, parseLocation } from "../../workbench";
 
-/** Longer notes are only rendered on request. */
-const LIVE_LIMIT = 1_000_000;
-
 /** The rendered note. The HTML comes from the core, already sanitized. */
 export class Preview {
-  onScroll: (line: number) => void = () => {};
-  #body = h("article");
+  /** The reader scrolled or followed a link within the note. */
+  onScroll: () => void = () => {};
+  /** The content was replaced. */
+  onRendered: () => void = () => {};
+  readonly body = h("article");
   #turn = 0;
   #visible = false;
   #stale = true;
@@ -22,11 +22,11 @@ export class Preview {
   #later = debounce(150, () => void this.#render());
 
   constructor(private el: HTMLElement, private doc: Doc, private ctx: AppContext) {
-    el.append(this.#body);
+    el.append(this.body);
     el.addEventListener("click", (e) => void this.#click(e));
     el.addEventListener("auxclick", (e) => e.preventDefault());
     el.addEventListener("scroll", () => {
-      if (performance.now() > this.#quietUntil) this.onScroll(this.topLine());
+      if (performance.now() > this.#quietUntil) this.onScroll();
     });
   }
 
@@ -40,35 +40,29 @@ export class Preview {
     if (this.#visible) this.#later();
   }
 
-  async #render(force = false): Promise<void> {
+  async #render(): Promise<void> {
     if (!this.#visible) return;
     const text = this.doc.text;
-    if (text.length > LIVE_LIMIT && !force) {
-      const button = h("button", { onclick: () => void this.#render(true) }, "Update Preview");
-      this.el.querySelector(".long")?.remove();
-      this.el.prepend(h("p.long", {}, "This note is long, so its preview isn't live. ", button));
-      return;
-    }
-    this.el.querySelector(".long")?.remove();
     const turn = ++this.#turn;
     this.#stale = false;
     try {
       const html = await this.ctx.api.render(this.doc.path, text);
       if (turn !== this.#turn) return;
       const top = this.el.scrollTop;
-      this.#body.innerHTML = html;
+      this.body.innerHTML = html;
       this.#quietly(() => (this.el.scrollTop = top));
       if (this.#wanted !== null) this.scrollTo(this.#wanted);
       this.#wanted = null;
+      this.onRendered();
       void this.#highlight(turn);
     } catch (e) {
-      this.#body.replaceChildren(h("p.empty", {}, describe(e)));
+      this.body.replaceChildren(h("p.empty", {}, describe(e)));
     }
   }
 
   /** Colors code blocks, loading each language when it's first needed. */
   async #highlight(turn: number): Promise<void> {
-    for (const code of this.#body.querySelectorAll<HTMLElement>("pre > code[class^=language-]")) {
+    for (const code of this.body.querySelectorAll<HTMLElement>("pre > code[class^=language-]")) {
       const name = code.className.replace(/^language-/, "").split(/\s/)[0]!;
       const language = LanguageDescription.matchLanguageName(languages, name);
       if (!language) continue;
@@ -81,6 +75,7 @@ export class Preview {
         (part, classes) => out.append(classes ? h("span", { className: classes }, part) : part),
         () => out.append("\n"));
       code.replaceChildren(out);
+      this.onRendered();
     }
   }
 
@@ -99,11 +94,14 @@ export class Preview {
         await workbench.openFile({ path, at: parseLocation(at), newTab });
       } else if (at) {
         const line = await api.headingLine(this.doc.path, at);
-        if (line !== null) this.scrollTo(line);
+        if (line !== null) {
+          this.scrollTo(line);
+          this.onScroll();
+        }
       } else {
         const href = link.getAttribute("href") ?? "";
         // Footnotes. Ids from notes carry a prefix.
-        if (href.startsWith("#")) this.#body.querySelector(`#${CSS.escape(`md-${href.slice(1)}`)}`)?.scrollIntoView();
+        if (href.startsWith("#")) this.body.querySelector(`#${CSS.escape(`md-${href.slice(1)}`)}`)?.scrollIntoView();
         else if (/^(https?|mailto):/i.test(href)) await api.openExternal(href);
       }
     } catch (e) {
@@ -127,12 +125,12 @@ export class Preview {
   }
 
   #blocks(): HTMLElement[] {
-    return [...this.#body.querySelectorAll<HTMLElement>("[data-line]")];
+    return [...this.body.querySelectorAll<HTMLElement>("[data-line]")];
   }
 
   topLine(): number {
     const top = this.el.getBoundingClientRect().top;
-    let before = { line: 1, y: this.#body.getBoundingClientRect().top - top };
+    let before = { line: 1, y: this.body.getBoundingClientRect().top - top };
     for (const block of this.#blocks()) {
       const here = { line: Number(block.dataset.line), y: block.getBoundingClientRect().top - top };
       if (here.y > 0) {
@@ -145,7 +143,7 @@ export class Preview {
   }
 
   scrollTo(line: number): void {
-    if (this.#stale || this.#body.childElementCount === 0) this.#wanted = line;
+    if (this.#stale || this.body.childElementCount === 0) this.#wanted = line;
     if (line <= 1) return this.#quietly(() => (this.el.scrollTop = 0));
     const top = this.el.getBoundingClientRect().top - this.el.scrollTop;
     let before = { line: 1, y: 0 };
@@ -165,6 +163,10 @@ export class Preview {
   #quietly(scroll: () => void): void {
     this.#quietUntil = performance.now() + 150;
     scroll();
+  }
+
+  focus(): void {
+    this.el.focus({ preventScroll: true });
   }
 
   destroy(): void {

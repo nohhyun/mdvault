@@ -3,8 +3,4 @@
 /**
  * What the window had open, kept per vault.
  */
-export type Session = { tabs: Array<string>, active: string | null, 
-/**
- * `edit`, `split` or `preview`.
- */
-mode: string, };
+export type Session = { tabs: Array<string>, active: string | null, };

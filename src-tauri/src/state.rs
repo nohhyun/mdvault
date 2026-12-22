@@ -16,8 +16,6 @@ use ts_rs::TS;
 pub struct Session {
     pub tabs: Vec<String>,
     pub active: Option<String>,
-    /// `edit`, `split` or `preview`.
-    pub mode: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

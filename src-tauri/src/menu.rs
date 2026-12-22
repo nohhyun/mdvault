@@ -47,7 +47,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .item(&item("back", "Back", "Cmd+[")?)
         .item(&item("forward", "Forward", "Cmd+]")?)
         .separator()
-        .item(&item("cycle-mode", "Change Preview Mode", "Cmd+E")?)
+        .item(&item("toggle-edit", "Edit or Show Formatted", "Cmd+E")?)
         .item(&item(
             "toggle-backlinks",
             "Show or Hide Backlinks",

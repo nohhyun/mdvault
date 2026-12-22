@@ -10,10 +10,8 @@ import { tags } from "@lezer/highlight";
 import type { Api, LinkKind } from "../../api";
 import type { Doc } from "../../documents";
 
-export interface EditorSnapshot {
-  state: EditorState;
-  scroll: number;
-}
+/** Text, selection and undo history. */
+export type EditorSnapshot = EditorState;
 
 /** Marks changes that come from the disk, not from the user. */
 const fromDisk = Annotation.define<boolean>();
@@ -37,11 +35,8 @@ const style = HighlightStyle.define([
 
 export class Editor {
   onEdit: () => void = () => {};
-  /** The first visible line changed because the user scrolled. */
-  onScroll: (line: number) => void = () => {};
   #view: EditorView;
   #doc: Doc;
-  #quietUntil = 0;
 
   constructor(parent: HTMLElement, doc: Doc, api: Api, before?: EditorSnapshot) {
     this.#doc = doc;
@@ -50,16 +45,10 @@ export class Editor {
     let state = EditorState.create({ doc: this.#lines(text), extensions });
     // Keeps the text, selection and undo history, but the old handlers belong to an editor
     // and a document that are gone: edits reported there would never be saved.
-    if (before) state = before.state.update({ effects: StateEffect.reconfigure.of(extensions) }).state;
+    if (before) state = before.update({ effects: StateEffect.reconfigure.of(extensions) }).state;
     this.#view = new EditorView({ state, parent });
-    if (before) {
-      if (this.#text() !== text) this.replace(text);
-      requestAnimationFrame(() => this.#quietly(() => (this.#view.scrollDOM.scrollTop = before.scroll)));
-    }
+    if (this.#text() !== text) this.replace(text);
     doc.busy = () => this.#view.composing;
-    this.#view.scrollDOM.addEventListener("scroll", () => {
-      if (performance.now() > this.#quietUntil) this.onScroll(this.topLine());
-    });
   }
 
   /** Splits only at `\n`. Any `\r` stays in its line, so mixed line endings survive. */
@@ -121,24 +110,18 @@ export class Editor {
     return view.state.doc.lineAt(block.from).number + part;
   }
 
+  /** Leaves the cursor where it is. */
   scrollTo(line: number): void {
-    const view = this.#view;
-    const whole = Math.min(view.state.doc.lines, Math.max(1, Math.floor(line)));
-    const block = view.lineBlockAt(view.state.doc.line(whole).from);
-    this.#quietly(() => (view.scrollDOM.scrollTop = block.top + (line - whole) * block.height));
+    const { doc } = this.#view.state;
+    const at = doc.line(Math.min(doc.lines, Math.max(1, Math.floor(line)))).from;
+    const inside = (line % 1) * this.#view.lineBlockAt(at).height;
+    this.#view.dispatch({ effects: EditorView.scrollIntoView(at, { y: "start", yMargin: -inside }) });
   }
 
   jumpTo(line: number): void {
     const { doc } = this.#view.state;
     const at = doc.line(Math.min(doc.lines, Math.max(1, line))).from;
-    this.#quietUntil = performance.now() + 150;
     this.#view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: "start", yMargin: 40 }) });
-  }
-
-  /** Scrolls without reporting it, so the two sides don't chase each other. */
-  #quietly(scroll: () => void): void {
-    this.#quietUntil = performance.now() + 150;
-    scroll();
   }
 
   find(): void {
@@ -150,7 +133,7 @@ export class Editor {
   }
 
   snapshot(): EditorSnapshot {
-    return { state: this.#view.state, scroll: this.#view.scrollDOM.scrollTop };
+    return this.#view.state;
   }
 
   destroy(): void {
