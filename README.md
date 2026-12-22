@@ -41,10 +41,32 @@ Engine speed: `cargo run --release -p mdvault-bench -- <folder>`. iCloud: see
 
 ## Releases
 
-GitHub runs the checks above and builds the installer on every push (`.github/workflows/build.yml`).
-To publish a version, set it in `src-tauri/tauri.conf.json`, commit, and push a matching tag:
+**Only pushing a tag that starts with `v` publishes a new version.** Everything else is just tested
+(`.github/workflows/build.yml`):
 
-    git tag v0.2.0 && git push origin main v0.2.0
+| What happens | Tests | Builds the installer | Publishes a release |
+|---|---|---|---|
+| Push to `main`, or merge a pull request | yes | yes, as a download on the run's page | no |
+| Open or update a pull request | yes | yes, as a download on the run's page | no |
+| Change the version number without a tag | yes | yes, as a download on the run's page | no |
+| Push a tag such as `v0.2.0` | yes | yes | **yes, if everything passes** |
+| Push to another branch without a pull request | no | no | no |
+
+To publish a version:
+
+1. Set `"version"` in `src-tauri/tauri.conf.json`, such as `0.2.0`, and commit it.
+2. Tag that commit with the same number and push both:
+
+       git tag v0.2.0 && git push origin main v0.2.0
+
+The release then appears on the Releases page, with the installer and a list of changes.
+
+Nothing is published if a test fails or the tag doesn't match the version in the file. To try again
+after a fix, commit it and move the tag:
+
+    git tag -f v0.2.0 && git push origin main && git push -f origin v0.2.0
+
+Only move a tag that has no release yet. After that, use a new version number.
 
 The installer isn't signed by Apple, so macOS blocks it at first. Allow it in System Settings >
 Privacy & Security.
