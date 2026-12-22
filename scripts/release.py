@@ -5,9 +5,9 @@
 
 The manifest needs <archive>.sig, made by `tauri signer sign`.
 
-It has to be signed with the key that the app expects. While changing to a new key, one release
-is signed with the old key instead: put the old public key in scripts/previous-key.pub for that
-release, and delete the file after it."""
+update-keys/ holds every public key there has been: 1.pub, 2.pub and so on. The last one is in use.
+From 2.pub on, each has a <n>.pub.sig, made with the key before it. They let installed copies of
+any age accept the key in use."""
 import base64, json, os, re, sys
 
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -23,17 +23,29 @@ def key_id(encoded):
     """Of a minisign key or signature, which are Base64 inside Base64."""
     return base64.b64decode(base64.b64decode(encoded).decode().splitlines()[1])[2:10]
 
+def links(expected):
+    """What proves each key from the one before it, after checking that nothing is missing."""
+    folder = f"{root}/update-keys"
+    count = len([f for f in os.listdir(folder) if f.endswith(".pub")])
+    keys = [open(f"{folder}/{n}.pub").read() for n in range(1, count + 1)]
+    if not keys or keys[-1] != expected:
+        sys.exit("the app's key isn't the last one in update-keys")
+    found = []
+    for n in range(2, count + 1):
+        signature = open(f"{folder}/{n}.pub.sig").read().strip()
+        if key_id(signature) != key_id(keys[n - 2]):
+            sys.exit(f"{n}.pub isn't signed with key {n - 1}: installed copies couldn't move on to it")
+        found.append({"key": keys[n - 1], "signature": signature})
+    return found
+
 def manifest(version, archive, output):
     signature = open(f"{archive}.sig").read().strip()
     expected = json.load(open(f"{root}/src-tauri/tauri.conf.json"))["plugins"]["updater"]["pubkey"]
-    previous = f"{root}/scripts/previous-key.pub"
-    if os.path.exists(previous):
-        expected = open(previous).read().strip()
-        print("signed with the previous key, so that installed apps accept this release")
+    proof = links(expected)
     if key_id(signature) != key_id(expected):
-        sys.exit("signed with a different key than the app expects: installed apps would refuse it")
+        sys.exit("signed with a different key than the app expects: installed copies would refuse it")
     url = f"https://github.com/nohhyun/mdvault/releases/download/v{version}/{os.path.basename(archive)}"
-    json.dump({"version": version, "notes": notes(version),
+    json.dump({"version": version, "notes": notes(version), "keys": proof,
                "platforms": {"darwin-aarch64": {"url": url, "signature": signature}}},
               open(output, "w"), indent=2, ensure_ascii=False)
 

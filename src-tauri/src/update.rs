@@ -4,8 +4,9 @@
 //! that aren't signed with our key, and versions that aren't newer.
 
 use crate::commands::{Failure, Reply, remember_window};
+use crate::keys::{Link, current_key};
 use crate::state::AppState;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
@@ -81,7 +82,10 @@ pub async fn check_update(app: AppHandle, found: State<'_, Found>) -> Reply<Upda
         .timeout(Duration::from_secs(20))
         .build()
         .map_err(describe)?;
-    let update = updater.check().await.map_err(describe)?;
+    let update = match updater.check().await.map_err(describe)? {
+        Some(update) => expect_current_key(&app, update)?,
+        None => None,
+    };
     let newer = update.as_ref().map(|u| NewVersion {
         version: u.version.clone(),
         notes: u.body.clone().unwrap_or_default(),
@@ -96,6 +100,27 @@ pub async fn check_update(app: AppHandle, found: State<'_, Found>) -> Reply<Upda
         current: app.package_info().version.to_string(),
         newer,
     })
+}
+
+/// The updater only knows the key this copy was built with. If the release proves that there is
+/// a newer one, the same update has to be signed with that.
+fn expect_current_key(app: &AppHandle, update: Update) -> Reply<Option<Update>> {
+    let own = app
+        .config()
+        .plugins
+        .0
+        .get("updater")
+        .and_then(|updater| updater.get("pubkey")?.as_str())
+        .ok_or_else(|| Failure::other("this copy has no key for updates"))?;
+    let links = match update.raw_json.get("keys") {
+        Some(links) => Vec::<Link>::deserialize(links).map_err(Failure::other)?,
+        None => Vec::new(),
+    };
+    app.updater_builder()
+        .pubkey(current_key(own, &links))
+        .build()
+        .and_then(|updater| updater.restore_update(update.raw_json))
+        .map_err(describe)
 }
 
 /// Downloads the update and checks its signature.

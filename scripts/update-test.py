@@ -43,15 +43,21 @@ good = sign(archive, "0.2.0")
 other = f"{work}/other"
 open(other, "w").write("something else")
 wrong = sign(other, "0.2.0")
-rotated = f"{work}/rotated.key"
-subprocess.run([f"{here}/../ui/node_modules/.bin/tauri", "signer", "generate", "--ci", "-p", "test", "-w", rotated],
-               check=True, capture_output=True)
-shutil.copy(archive, f"{work}/same-app")
-other_key = sign(f"{work}/same-app", "0.2.0", rotated)
+# The key changes twice. Another one never belonged to mdvault.
+second, third, foreign = (f"{work}/{name}.key" for name in ["second", "third", "foreign"])
+for name in [second, third, foreign]:
+    subprocess.run([f"{here}/../ui/node_modules/.bin/tauri", "signer", "generate", "--ci", "-p", "test", "-w", name],
+                   check=True, capture_output=True)
+def signed_with(name):
+    copy = shutil.copy(archive, f"{name}.app")
+    return sign(copy, "0.2.0", name)
+def link(old, new):
+    copy = shutil.copy(f"{new}.pub", f"{new}.by-{os.path.basename(old)}")
+    return {"key": open(copy).read(), "signature": sign(copy, "0.0.0", old).strip()}
 served["/app"] = open(archive, "rb").read()
 
-def manifest(version, signature):
-    return json.dumps({"version": version, "notes": "- New", "platforms": {
+def manifest(version, signature, keys=[]):
+    return json.dumps({"version": version, "notes": "- New", "keys": keys, "platforms": {
         "darwin-aarch64": {"url": "http://127.0.0.1:8765/app", "signature": signature}}}).encode()
 
 def version_of(bundle):
@@ -122,10 +128,15 @@ for version in ["0.1.9", "0.1.0"]:
     expect(f"{version} is not offered to 0.1.9", r.get("check", {}).get("newer", 1) is None and refused(r, "install"), r)
 r, a = run("fake", manifest("0.2.0", wrong))
 expect("a file with a wrong signature is refused", refused(r, "download") and version_of(a) == "0.1.9", r)
-r, a = run("rotated", manifest("0.2.0", other_key))
+r, a = run("rotated", manifest("0.2.0", signed_with(second)))
 expect("a good file signed with another key is refused", refused(r, "download") and version_of(a) == "0.1.9", r)
-if refused(r, "download"):
-    print("   it says:", r["download"])
+r, a = run("introduced", manifest("0.2.0", signed_with(foreign), [link(foreign, foreign)]))
+expect("a key that wasn't signed by ours is refused", refused(r, "download") and version_of(a) == "0.1.9", r)
+r, a = run("retired", manifest("0.2.0", good, [link(key, second)]))
+expect("once the key has changed, the old one is refused", refused(r, "download") and version_of(a) == "0.1.9", r)
+r, a = run("two-keys-later", manifest("0.2.0", signed_with(third), [link(key, second), link(second, third)]))
+expect("two keys later, it updates straight to the latest version",
+       r.get("install") == "ok" and version_of(a) == "0.2.0" and r.get("restarted") == {"tabs": ["a.md"]}, r)
 r, a = run("relabelled", manifest("0.9.0", good))
 expect("an old file announced as a new version is refused", refused(r, "download") and version_of(a) == "0.1.9", r)
 r, a = run("interrupted", manifest("0.2.0", good), interrupt=True)

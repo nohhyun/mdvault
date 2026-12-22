@@ -1,6 +1,7 @@
 //! Connects the engine to the window.
 
 mod commands;
+mod keys;
 mod menu;
 mod protocol;
 mod state;
