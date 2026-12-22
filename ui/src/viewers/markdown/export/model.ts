@@ -7,7 +7,8 @@ export type Block =
   | { type: "list"; ordered: boolean; start: number; items: Item[] }
   | { type: "quote"; blocks: Block[] }
   | { type: "code"; lines: Colored[][] }
-  | { type: "table"; columns: Column[]; head: Inline[][]; rows: Inline[][][] }
+  /** `crowded`: too many words side by side for the usual size. */
+  | { type: "table"; columns: Column[]; crowded: boolean; head: Inline[][]; rows: Inline[][][] }
   | { type: "rule" };
 
 export interface Item {
@@ -21,8 +22,8 @@ export interface Column {
   align: Align;
   /** Part of the table's width. */
   width: number;
-  /** Its longest entry has to be broken into lines. */
-  wraps: boolean;
+  /** Needs that exact width, because its entries may take several lines. */
+  fixed: boolean;
 }
 
 export type Color = "keyword" | "string" | "number" | "type" | "comment";
@@ -127,7 +128,7 @@ class Reader {
     const read = (cells: Element[]) => head.map((_, i) => (cells[i] ? tidy(this.#children(cells[i]!, {})) : []));
     const table = { head: read(head), rows: rows.map(read) };
     const align = head.map((cell) => /center|right/.exec(cell.getAttribute("style") ?? "")?.[0] as Align | undefined);
-    return [{ type: "table", ...table, columns: measure([table.head, ...table.rows], align) }];
+    return [{ type: "table", ...table, ...measure([table.head, ...table.rows], align) }];
   }
 
   #children(node: Node, style: Style): Inline[] {
@@ -229,12 +230,13 @@ export const plainText = (content: Inline[]): string => content.map((part) =>
   part.type === "text" ? part.text : part.type === "link" ? plainText(part.content) : part.type === "break" ? "\n" : "").join("");
 
 /** Korean and emoji take about twice the room. */
-const room = (text: string) => [...text].reduce((sum, c) => sum + (c > "\u1100" && !/[\u2010-\u22ff]/.test(c) ? 1.8 : 1), 0);
+export const room = (text: string) => [...text].reduce((sum, c) => sum + (c > "\u1100" && !/[\u2010-\u2bff]/.test(c) ? 1.8 : 1), 0);
 
+/** Characters in a line. */
 const LINE = 88;
 
 /** Shares the width of a line between columns. Short ones get what they need, long ones the rest. */
-function measure(rows: Inline[][][], align: (Align | undefined)[]): Column[] {
+function measure(rows: Inline[][][], align: (Align | undefined)[]): { columns: Column[]; crowded: boolean } {
   const need = align.map((_, i) => {
     const cells = rows.map((row) => row[i] ?? []);
     const texts = cells.map(plainText);
@@ -247,7 +249,6 @@ function measure(rows: Inline[][][], align: (Align | undefined)[]): Column[] {
   });
   const total = need.reduce((sum, n) => sum + n.full, 0);
   let widths = need.map((n) => n.full);
-  const wraps = need.map((n) => n.fixed);
   if (total > LINE) {
     // A longer column gets more, but not in proportion, so that short ones stay readable.
     const fair = LINE / need.length;
@@ -256,8 +257,11 @@ function measure(rows: Inline[][][], align: (Align | undefined)[]): Column[] {
     const weight = need.map((n, i) => (long[i] ? Math.sqrt(n.full) : 0));
     const weights = weight.reduce((a, b) => a + b, 0);
     widths = need.map((n, i) => (long[i] ? Math.max(n.word, (left * weight[i]!) / weights) : n.full));
-    long.forEach((is, i) => (wraps[i] ||= is));
   }
   const sum = widths.reduce((a, b) => a + b, 0);
-  return need.map((_, i) => ({ align: align[i] ?? "left", width: widths[i]! / sum, wraps: wraps[i]! }));
+  return {
+    // Well below a full line, a table fits whatever its letters are.
+    columns: need.map((n, i) => ({ align: align[i] ?? "left", width: widths[i]! / sum, fixed: n.fixed || total > 0.8 * LINE })),
+    crowded: need.reduce((all, n) => all + n.word, 0) > 0.8 * LINE,
+  };
 }

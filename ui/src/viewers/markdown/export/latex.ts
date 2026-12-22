@@ -1,4 +1,4 @@
-import { type Align, type Block, COLORS, type Color, type Inline, plainText } from "./model";
+import { type Align, type Block, type Colored, COLORS, type Color, type Inline, plainText, room } from "./model";
 import { drawEmoji, emojiName, type Picture } from "./pictures";
 
 export interface Latex {
@@ -34,7 +34,14 @@ class Writer {
   #depth = { itemize: 0, enumerate: 0 };
 
   blocks(blocks: Block[], pad = ""): string {
-    return blocks.map((block) => this.#block(block, pad)).join("");
+    return blocks.map((block, i) => {
+      const text = this.#block(block, pad);
+      const next = blocks[i + 1];
+      // LaTeX only keeps a heading with the text after it, not with anything else.
+      if (pad || block.type !== "heading" || !next || next.type === "paragraph") return text;
+      const lines = next.type === "code" ? Math.min(next.lines.length, 10) + 6 : next.type === "table" ? 8 : 6;
+      return `\\together{${lines}}\n${text}`;
+    }).join("");
   }
 
   #block(block: Block, pad: string): string {
@@ -58,8 +65,8 @@ class Writer {
         return `${pad}\\begin{center}\\rule{0.4\\linewidth}{0.4pt}\\end{center}\n\n`;
       case "code":
         // Not indented: every space in it is printed.
-        return `\\begin{codeblock}%\n${block.lines.map((line) => line.map((part) => {
-          const text = this.#text(part.text, true);
+        return `\\begin{codeblock}{${codeSize(block.lines)}}%\n${block.lines.map((line) => line.map((part) => {
+          const text = this.#text(part.text, "block");
           return part.color ? `\\${COMMANDS[part.color]}{${text}}` : text;
         }).join("")).join("\n")}\n\\end{codeblock}\n\n`;
       case "list":
@@ -88,12 +95,12 @@ class Writer {
     return `${pad}\\begin{${kind}}\n${start}${items}${pad}\\end{${kind}}\n\n`;
   }
 
-  #table({ columns, head, rows }: Block & { type: "table" }, pad: string): string {
+  #table({ columns, crowded, head, rows }: Block & { type: "table" }, pad: string): string {
     const natural: Record<Align, string> = { left: "l", center: "c", right: "r" };
     const wrapped: Record<Align, string> = { left: "\\raggedright", center: "\\centering", right: "\\raggedleft" };
     // The gaps between columns take 2\tabcolsep each.
     const gaps = 2 * (columns.length - 1);
-    const spec = columns.map(({ align, width, wraps }) => wraps
+    const spec = columns.map(({ align, width, fixed }) => fixed
       ? `>{${wrapped[align]}\\arraybackslash}p{${width.toFixed(3)}\\dimexpr\\linewidth-${gaps}\\tabcolsep\\relax}` : natural[align]);
     const cell = (content: Inline[]) => {
       const text = this.inline(content);
@@ -101,8 +108,9 @@ class Writer {
     };
     const line = (cells: Inline[][]) => `${pad}  ${cells.map(cell).join(" & ")} \\\\\n`;
     const bold = head.map((cell) => cell.map((part) => (part.type === "text" ? { ...part, bold: true } : part)));
-    return `${pad}\\begin{longtable}{@{\\extracolsep{\\fill}}${spec.join("")}@{}}\n${pad}  \\toprule\n${line(bold)}${pad}  \\midrule\n`
-      + `${pad}  \\endhead\n${pad}  \\bottomrule\n${pad}  \\endfoot\n${rows.map(line).join("")}${pad}\\end{longtable}\n\n`;
+    const [before, after] = crowded ? [`${pad}{\\footnotesize\\setlength{\\tabcolsep}{2.5pt}\n`, `${pad}}\n`] : ["", ""];
+    return `${before}${pad}\\begin{longtable}{@{\\extracolsep{\\fill}}${spec.join("")}@{}}\n${pad}  \\toprule\n${line(bold)}${pad}  \\midrule\n`
+      + `${pad}  \\endhead\n${pad}  \\bottomrule\n${pad}  \\endfoot\n${rows.map(line).join("")}${pad}\\end{longtable}\n${after}\n`;
   }
 
   inline(content: Inline[]): string {
@@ -111,6 +119,8 @@ class Writer {
         case "text": {
           let text = this.#text(part.text, part.code);
           if (part.code) text = `\\texttt{${text}}`;
+          // A row of short pieces, such as `a`/`b`/`c`, can go on in the next line too.
+          else if (i > 0) text = text.replace(/^[/|,;:]+(?=\S|$)/, "$&\\allowbreak{}");
           if (part.raised) text = `\\textsuperscript{${text}}`;
           if (part.lowered) text = `\\textsubscript{${text}}`;
           if (part.strike) text = `\\sout{${text}}`;
@@ -148,7 +158,7 @@ class Writer {
     }).filter(Boolean).join("\\par ");
   }
 
-  #text(text: string, code = false): string {
+  #text(text: string, code: boolean | "block" = false): string {
     let out = "";
     for (const { 0: piece, groups } of text.matchAll(PIECES)) {
       if (groups!.emoji) {
@@ -159,16 +169,28 @@ class Writer {
         // The code font has most symbols, in the right width.
         out += code ? piece : `\\sym{${piece}}`;
       } else if (groups!.latin) {
-        out += piece.split(/(\S{25,})/).map((part, i) => (i % 2 ? breakable(part) : escape(part))).join("");
+        out += piece.split(code === "block" ? /(\S{25,})/ : /(\S{12,})/).map((part, i) => (i % 2 ? breakable(part) : escape(part))).join("");
       } else if (!groups!.drop) out += piece;
     }
     return out;
   }
 }
 
+/** In points. A diagram falls apart if its lines are broken, so a wide one is made smaller instead. */
+function codeSize(lines: Colored[][]): number {
+  const texts = lines.map((line) => line.map((part) => part.text).join(""));
+  const longest = Math.max(...texts.map(room));
+  const drawn = texts.some((text) => /[\u2500-\u257f]/.test(text));
+  if (longest <= CODE_LINE || (longest > 120 && !drawn)) return CODE_SIZE;
+  return Math.floor(Math.max(5, (CODE_SIZE * CODE_LINE) / longest) * 10) / 10;
+}
+const CODE_SIZE = 11;
+/** How many characters of that size fit. */
+const CODE_LINE = 78;
+
 /** Lets a long address or path go on in the next line. */
 const breakable = (word: string) =>
-  word.split(/(?<=[/.\-_?&=,:;])(?=[^/.\-_?&=,:;])/).flatMap((part) => part.match(/.{1,20}/gsu) ?? []).map(escape).join("\\allowbreak{}");
+  word.split(/(?<=[/.\-_?&=,:;|)\]>])(?=[^/.\-_?&=,:;|)\]>])/).flatMap((part) => part.match(/.{1,24}/gsu) ?? []).map(escape).join("\\allowbreak{}");
 
 const COMMANDS: Record<Color, string> = {
   keyword: "codekeyword", string: "codestring", number: "codenumber", type: "codetype", comment: "codecomment",
@@ -207,6 +229,13 @@ function preamble(body: string): string {
   }
   if (has("\\includegraphics") || has("\\emoji{")) parts.push(`\\graphicspath{{${FOLDER}/}}\n`);
   if (has("\\emoji{")) parts.push("\\newcommand{\\emoji}[1]{\\raisebox{-0.2em}{\\includegraphics[height=1.1em]{#1}}}\n");
+  if (has("\\together{")) {
+    parts.push(`
+% Goes on to the next page unless this many lines still fit, so that no heading is left behind.
+\\newcommand{\\together}[1]{\\par\\penalty-100
+  \\ifdim\\dimexpr\\pagegoal-\\pagetotal\\relax<#1\\baselineskip \\vfil\\break\\fi}
+`);
+  }
   parts.push("\n\\definecolor{link}{HTML}{1F4F63}\n");
   if (has("\\begin{codeblock}")) {
     parts.push(`
@@ -217,9 +246,9 @@ ${(Object.keys(COLORS) as Color[]).filter((c) => has(`\\${COMMANDS[c]}{`))
   .map((c) => `\\definecolor{${c}}{HTML}{${COLORS[c].light}}\\newcommand{\\${COMMANDS[c]}}[1]{\\textcolor{${c}}{#1}}\n`).join("")}\\newcommand{\\codeline}{\\leavevmode\\endgraf}
 {\\catcode\`\\^^M=\\active \\gdef\\codelines{\\catcode\`\\^^M=\\active \\let^^M=\\codeline}}
 {\\catcode\`\\ =\\active \\gdef\\codespaces{\\catcode\`\\ =\\active \\def {\\leavevmode\\ }}}
-\\newenvironment{codeblock}
+\\newenvironment{codeblock}[1]
   {\\def\\FrameCommand{\\fboxsep=8pt\\colorbox{shade}}\\MakeFramed{\\advance\\hsize-\\width\\FrameRestore}%
-   \\normalfont\\ttfamily\\raggedright\\setlength{\\parskip}{0pt}\\setlength{\\parindent}{0pt}\\codespaces\\codelines}
+   \\normalfont\\fontsize{#1}{1.25\\dimexpr#1pt\\relax}\\ttfamily\\raggedright\\setlength{\\parskip}{0pt}\\setlength{\\parindent}{0pt}\\codespaces\\codelines}
   {\\endMakeFramed}
 `);
   }

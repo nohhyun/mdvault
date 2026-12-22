@@ -9,14 +9,24 @@ out = ["# Export & Test: 100% of_it #1\n", text(90) + "\n", "![A picture](pic.pn
     "Status: ✅ done, 🔴 stop, 👩‍👩‍👧 family, 🇰🇷 Korea, ⚠️ care, → next, ≈ 5, ≥ 3, ⅔, ★, ₩1,000, “quoted” — and… π.\n",
     "여행 계획은 매년 겨울에 다시 확인합니다. **굵은 글씨**와 `코드 code`.[^k]\n", "[^k]: Footnote with *style* and `code`, 100%.\n",
     "[bracket] at the start, and a long path /Users/someone/" + "very_long_folder-name/" * 8 + "end.md\n",
+    # Slides a word that can't be hyphenated past the end of the line.
+    *(f"- {'a' * n} the scope `https://mail.google.com/`, `NSWorkspace.shared.open(_:)` and `is:unread`/`is:read`/`is:flagged`/`is:open`, notes/2026-09-13-review.md or `user=<email>auth=Bearer` too." for n in range(1, 30, 2)), "",
     "## Lists\n", "3. third\n4. fourth\n   - nested\n     - deeper\n       - more\n         - still more\n           - deepest\n   \n   Second paragraph.\n",
     "- [x] ticked\n- [ ] open\n- [link] like text\n", "> A quote with **bold**.\n>\n> - and a list\n",
     "```python\ndef total(items):\n    \"\"\"Adds up ✅ \\end{codeblock} %.\"\"\"\n\n    return sum(price for _, price in items)  # " + "wide " * 25 + "\n```\n",
     "```\n├── src\n│   └── main.rs   → 여행\n└── README\n```\n",
+    "```\n┌" + "─" * 105 + "┐\n│ " + "wide diagram".ljust(104) + "│\n└" + "─" * 105 + "┘\n```\n",
     "## The table\n", "| Name | Nights | Price | Notes |\n|:--|--:|:-:|:--|\n" + "\n".join(
         f"| row{i}x | {i} | ${i * 37:,} | {text(4 + i % 17)} |" for i in range(60)) + "\n",
+    "| School | Admit | " + " | ".join("CS CompE EE ME Aero Civil Chem EBME Math Physics Arch Design".split()) + " |\n" + "|--" * 14 + "|\n"
+    + "".join("| Massachusetts Tech | 11% | " + " | ".join(f"{100 + i * 9 + j}k" for j in range(12)) + " |\n" for i in range(4)),
+    *("| Model | Maker | License | Notes |\n|--|--|--|--|\n| Lag-Llama | " + "manufacturingworkshops"[:n] + " | Apache 2.0 | " + "Generative and probabilistic "[:12 + 2 * n] + " |\n" for n in range(4, 24, 3)),
     "| Short | ✅ |\n|--|--|\n| [a] | * |\n| `x|y` | **b** |\n".replace("x|y", "x\\|y"),
     "| " + " | ".join(f"Col{i}" for i in range(8)) + " |\n" + "|--" * 8 + "|\n" + ("| " + " | ".join(text(5) for _ in range(8)) + " |\n") * 2,
     "---\n", "```text\n" + "\n".join(f"line {i}" for i in range(80)) + "\n```\n"]
+# Page breaks in many places, each just after a heading.
+follows = ["| a | b |\n|--|--|\n" + "| x | y |\n" * 4, "```\n" + "code\n" * 5 + "```\n", "- item\n" * 4]
+for i in range(36):
+    out += [text(20 + i * 7 % 50) + "\n", f"## Section {i}\n", follows[i % 3]]
 out += [f"#### Heading {i}\n\n{text(40)}\n" for i in range(4)] + ["The very last words.\n"]
 print("\n".join(out))

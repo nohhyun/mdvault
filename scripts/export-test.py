@@ -62,6 +62,8 @@ for name in ["pdf", "latexpdf"]:
     text = "\n".join(p["text"] for p in pdf["pages"])
     # Words may be hyphenated.
     expect(f"{name}: no words are missing, {len(pdf['pages'])} pages", missing(re.sub(r"[-\u00ad\u2010]\n", "", text)))
+    expect(f"{name}: no heading is alone at the bottom of a page",
+           [(i + 1, p["last"]) for i, p in enumerate(pdf["pages"]) if re.match(r"(Section|Heading) \d+$|The table$|Lists$", p["last"].strip())])
     # The page header and footer are 18 points from the edge when printed.
     edge = 40 if name == "latexpdf" else 17
     expect(f"{name}: nothing runs off the page", [(i + 1, p["left"], p["right"], p["bottom"]) for i, p in enumerate(pdf["pages"])

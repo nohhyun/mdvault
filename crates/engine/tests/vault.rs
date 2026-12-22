@@ -307,10 +307,7 @@ fn rename_records_of_other_versions() {
         let journal = Arc::new(MemoryJournal::default());
         journal.store(unreadable.as_bytes()).unwrap();
         let t = open(MemoryStorage::new(files), journal);
-        assert!(matches!(
-            t.vault.interrupted_rename(),
-            Err(Error::Journal(_))
-        ));
+        assert!(matches!(t.vault.interrupted_rename(), Err(Error::Journal(_))));
         assert!(t.vault.plan_rename(&p("a.md"), &p("c.md")).is_err());
         assert_eq!(t.journal.load().unwrap().unwrap(), unreadable.as_bytes());
         t.vault.forget_rename().unwrap();

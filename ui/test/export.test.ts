@@ -36,7 +36,7 @@ it("LaTeX: nothing in a note is taken as a command", () => {
   expect(latex("<p>\\input{x} 50% a_b #1 &amp; $x$ ~ ^ -- \"q\"</p>"))
     .toBe("\\textbackslash{}input\\{x\\} 50\\% a\\_b \\#1 \\& \\$x\\$ \\textasciitilde{} \\textasciicircum{} -- \"q\"");
   expect(latex("<pre><code>\\end{codeblock}\n  % x\n</code></pre>"))
-    .toBe("\\begin{codeblock}%\n\\textbackslash{}end\\{codeblock\\}\n  \\% x\n\\end{codeblock}");
+    .toBe("\\begin{codeblock}{11}%\n\\textbackslash{}end\\{codeblock\\}\n  \\% x\n\\end{codeblock}");
   expect(latex('<p><a href="https://a.b/?x=1&amp;y=%20#z">l</a></p>')).toBe("\\href{https://a.b/?x=1\\&y=\\%20\\#z}{l}");
   // Brackets would become options.
   expect(latex("<ul><li>[x]</li></ul>")).toContain("\\item {}[x]");
@@ -52,6 +52,16 @@ it("LaTeX: symbols, emoji and Korean", () => {
   expect(toLatex(read("<p>plain 12 # *</p>").blocks).text).not.toMatch(/xeCJK|emoji|symbolfont|graphicspath|codeblock/);
 });
 
+it("LaTeX: a wide diagram gets smaller, other long lines are broken", () => {
+  const size = (line: string) => /codeblock\}\{([\d.]+)/.exec(latex(`<pre><code>${line}</code></pre>`))![1];
+  expect([size("x".repeat(78)), size("─".repeat(110)), size("─".repeat(400)), size("word ".repeat(60))]).toEqual(["11", "7.8", "5", "11"]);
+});
+
+it("LaTeX: a heading stays with what follows", () => {
+  expect(latex("<h2>a</h2><p>b</p>")).toBe("\\section*{a}\n\nb");
+  expect(latex("<h2>a</h2><ul><li>b</li></ul>")).toMatch(/^\\together\{6\}\n\\section\*\{a\}/);
+});
+
 it("LaTeX: lists, footnotes and tables", () => {
   expect(latex('<ol start="3"><li>a<ul><li><input type="checkbox" checked=""> b</li></ul></li></ol>'))
     .toBe("\\begin{enumerate}\n  \\setcounter{enumi}{2}\n  \\item a\n\n    \\begin{itemize}\n      \\item[$\\boxtimes$] b\n    \\end{itemize}\n\\end{enumerate}");
@@ -63,7 +73,9 @@ it("LaTeX: lists, footnotes and tables", () => {
   expect(latex(note)).toBe("x\\footnote{why}");
   const long = "word ".repeat(40);
   const table = latex(`<table><tr><th>a</th><th style="text-align: right">b</th></tr><tr><td>${long}</td><td>1</td></tr></table>`);
-  expect(table).toMatch(/raggedright.*p\{0\.\d+.*\}r@/);
+  expect(table).toMatch(/raggedright.*p\{0\.\d+.*raggedleft.*p\{0\.\d+/);
+  expect(latex('<table><tr><th>a</th><th style="text-align: right">b</th></tr></table>')).toContain("\\fill}}lr@{}}");
+  expect(latex(`<table><tr>${"<th>School</th>".repeat(14)}</tr></table>`)).toContain("\\footnotesize");
 });
 
 it("Word: well-formed, with everything in it", () => {
