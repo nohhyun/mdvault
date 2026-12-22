@@ -222,8 +222,10 @@ impl<'a> Writer<'a, '_> {
             Some(found) => ("internal", found),
             None => ("unresolved", path),
         };
+        // Decides where a missing note would be created.
+        let kind = if style.is_wiki() { "wiki" } else { "markdown" };
         format!(
-            "<a class=\"{class}\" href=\"#\" data-path=\"{}\"{at}>",
+            "<a class=\"{class}\" href=\"#\" data-path=\"{}\"{at} data-kind=\"{kind}\">",
             escape(&shown)
         )
     }
@@ -280,7 +282,7 @@ fn sanitize(raw: &str, image_base: &str) -> String {
     builder
         .add_tags(["input"])
         .add_tag_attributes("input", ["type", "checked", "disabled"])
-        .add_tag_attributes("a", ["data-path", "data-at"])
+        .add_tag_attributes("a", ["data-path", "data-at", "data-kind"])
         .add_tag_attributes("div", ["data-line"])
         .add_tag_attributes("li", ["data-line"])
         .add_tag_attributes("th", ["style"])

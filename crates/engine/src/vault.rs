@@ -76,6 +76,10 @@ impl Vault {
         self.index.write().unwrap_or_else(PoisonError::into_inner)
     }
 
+    pub fn is_ready(&self) -> bool {
+        self.ready.load(Ordering::Acquire)
+    }
+
     fn check_ready(&self) -> Result<()> {
         if self.ready.load(Ordering::Acquire) {
             Ok(())

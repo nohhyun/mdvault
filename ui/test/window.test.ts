@@ -1,0 +1,124 @@
+import { beforeEach, expect, it, vi } from "vitest";
+import { connectFake, FakeVault } from "../src/api/fake";
+import { Documents } from "../src/documents";
+import { conflicts } from "../src/features/conflicts";
+import { rename } from "../src/features/rename";
+import { search } from "../src/features/search";
+import { tree } from "../src/features/tree";
+import { type Viewer, Workbench } from "../src/workbench";
+
+let vault: FakeVault;
+let documents: Documents;
+let workbench: Workbench;
+const log: string[] = [];
+
+/** Shows a note without a real editor. */
+function plainViewer(): Viewer {
+  let release = () => {};
+  return {
+    async mount(_el, path, at, state) {
+      const doc = await documents.open(path);
+      release = () => documents.release(doc);
+      log.push(`show ${path} ${JSON.stringify(at ?? null)} ${JSON.stringify(state ?? null)}`);
+    },
+    goTo: (at) => void log.push(`go ${JSON.stringify(at)}`),
+    destroy: () => (release(), "kept"),
+  };
+}
+
+beforeEach(async () => {
+  document.body.innerHTML = '<div id="app"></div>';
+  log.length = 0;
+  HTMLDialogElement.prototype.showModal ??= function () {};
+  vault = new FakeVault({ "a.md": "to [b](x/plan.md)", "x/plan.md": "b", "y/plan.md": "", "r.zip": "" });
+  documents = new Documents(vault);
+  workbench = new Workbench(document.getElementById("app")!, connectFake(vault), vault, documents, {
+    md: async () => plainViewer,
+  });
+  await workbench.start({ api: vault, documents, workbench }, [tree, search, rename, conflicts]);
+});
+
+const tabs = () => [...document.querySelectorAll(".tab")].map((t) => t.textContent!.replace("×", ""));
+const click = (label: string) =>
+  [...document.querySelectorAll<HTMLElement>("button")].findLast((b) => b.textContent === label)!.click();
+const tick = () => new Promise((done) => setTimeout(done, 20));
+
+it("opens files in tabs and tells equal names apart", async () => {
+  await workbench.openFile({ path: "a.md" });
+  await workbench.openFile({ path: "x/plan.md", newTab: true });
+  await workbench.openFile({ path: "y/plan.md" });
+  expect(tabs()).toEqual(["a", "plany"]);
+  await workbench.openFile({ path: "a.md", at: { line: 3 } });
+  await workbench.openFile({ path: "a.md", at: { line: 4 } });
+  expect(log.slice(-2)).toEqual(['show a.md {"line":3} "kept"', 'go {"line":4}']);
+  await workbench.run("back");
+  await workbench.run("back");
+  expect(workbench.active).toBe("y/plan.md");
+});
+
+it("hands other files to their own app and shows folders in the tree", async () => {
+  await workbench.openFile({ path: "r.zip" });
+  expect(vault.calls).toEqual(["open r.zip"]);
+  await workbench.openFile({ path: "x" });
+  expect(document.querySelector(".row.selected")!.textContent).toContain("x");
+  expect(tabs()).toEqual([]);
+});
+
+it("renames with links after confirming, and tabs follow", async () => {
+  await workbench.openFile({ path: "x/plan.md" });
+  void workbench.run("rename");
+  await tick();
+  document.querySelector<HTMLInputElement>("dialog input")!.value = "z/new plan";
+  click("Rename");
+  await tick();
+  expect(document.querySelector("dialog")!.textContent).toContain("1 link in 1 note will be updated: a.md");
+  expect(vault.files.has("x/plan.md")).toBe(true);
+  click("Rename");
+  await tick();
+  expect(vault.files.get("a.md")).toBe("to [b](z/new plan.md)");
+  expect(workbench.active).toBe("z/new plan.md");
+  click("Undo");
+  await tick();
+  expect(vault.files.get("a.md")).toBe("to [b](x/plan.md)");
+  expect(tabs()).toEqual(["planx"]);
+});
+
+it("does not quit or close with unsaved edits unless told to", async () => {
+  await workbench.openFile({ path: "a.md" });
+  documents.find("a.md")!.edited(() => "mine");
+  vault.writeOutside("a.md", "theirs");
+  await tick();
+  expect(document.querySelector<HTMLElement>(".conflict")!.hidden).toBe(false);
+  void workbench.run("quit");
+  await tick();
+  click("Keep Open");
+  await tick();
+  expect(vault.calls).not.toContain("quit");
+  void workbench.run("close-tab");
+  await tick();
+  click("Keep Open");
+  await tick();
+  expect(tabs()).toEqual(["a"]);
+  click("Use Disk Version");
+  await tick();
+  await workbench.run("quit");
+  expect(vault.calls).toContain("quit");
+});
+
+it("saves before quitting", async () => {
+  await workbench.openFile({ path: "a.md" });
+  documents.find("a.md")!.edited(() => "last words");
+  await workbench.run("quit");
+  expect(vault.files.get("a.md")).toBe("last words");
+  expect(vault.calls).toEqual(["save a.md", "quit"]);
+});
+
+it("searches and opens at the line", async () => {
+  const field = document.querySelector<HTMLInputElement>(".search input")!;
+  field.value = "plan";
+  field.dispatchEvent(new Event("input"));
+  await vi.waitFor(() => expect(document.querySelector(".result mark")!.textContent).toBe("plan"));
+  document.querySelector<HTMLElement>(".result")!.click();
+  await tick();
+  expect(log.at(-1)).toContain('show a.md {"line":1}');
+});

@@ -194,12 +194,15 @@ fn has(text: &str, expected: &str) {
 fn renders_links() {
     has(
         "[[a#Day 1|go]]",
-        r##"<a class="internal" href="#" data-path="a.md" data-at="Day 1">go</a>"##,
+        r##"<a class="internal" href="#" data-path="a.md" data-at="Day 1" data-kind="wiki">go</a>"##,
     );
-    has("[go](a.md)", r##"data-path="a.md">go</a>"##);
+    has(
+        "[go](a.md)",
+        r##"data-path="a.md" data-kind="markdown">go</a>"##,
+    );
     has(
         "[[missing]]",
-        r##"<a class="unresolved" href="#" data-path="missing">missing</a>"##,
+        r##"<a class="unresolved" href="#" data-path="missing" data-kind="wiki">missing</a>"##,
     );
     has(
         "[x](#day-1)",
@@ -208,7 +211,7 @@ fn renders_links() {
     has("[x](https://e.com)", r#"<a href="https://e.com">x</a>"#);
     has(
         "| a |\n|--:|\n| [[a\\|go]] |\n",
-        r#"data-path="a.md">go</a>"#,
+        r#"data-path="a.md" data-kind="wiki">go</a>"#,
     );
 }
 

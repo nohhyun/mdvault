@@ -1,12 +1,14 @@
+use std::sync::Arc;
+
 use crate::{
     ChangeHandler, ContentHash, Error, FileContent, FileEntry, ReadMode, RelPath, Result,
     SaveOutcome, Storage, WatchGuard,
 };
 
 /// Refuses every write. Used to try the app on a vault without any risk to it.
-pub struct ReadOnlyStorage<S>(pub S);
+pub struct ReadOnlyStorage(pub Arc<dyn Storage>);
 
-impl<S: Storage> Storage for ReadOnlyStorage<S> {
+impl Storage for ReadOnlyStorage {
     fn scan(&self) -> Result<Vec<FileEntry>> {
         self.0.scan()
     }

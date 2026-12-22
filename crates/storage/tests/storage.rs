@@ -252,7 +252,7 @@ fn locked_files_are_not_replaced() {
 fn read_only_refuses_every_write() {
     let v = vault();
     fs::write(v.root.join("a.md"), "one").unwrap();
-    let s = ReadOnlyStorage(v.storage);
+    let s = ReadOnlyStorage(std::sync::Arc::new(v.storage));
     let hash = s.read(&p("a.md"), ReadMode::Download).unwrap().hash;
     assert!(matches!(
         s.save(&p("a.md"), b"two", hash),
