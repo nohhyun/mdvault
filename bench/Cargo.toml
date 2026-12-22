@@ -1,0 +1,13 @@
+[package]
+name = "mdvault-bench"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+libc = "0.2"
+mdvault-engine = { path = "../crates/engine" }
+mdvault-storage = { path = "../crates/storage" }
+
+[lints]
+workspace = true

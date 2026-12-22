@@ -98,6 +98,19 @@ impl DiskStorage {
         self.locate_entry(path)
     }
 
+    /// `path` as spelled on disk, for volumes that ignore case.
+    fn stored_path(&self, path: &RelPath) -> Result<RelPath> {
+        let mut names = Vec::new();
+        let mut current = Some(path.clone());
+        while let Some(path) = current {
+            let location = self.root.join(path.as_str());
+            names.push(sys::stored_name(&location).map_err(|e| Error::io(&path, e))?);
+            current = path.parent();
+        }
+        names.reverse();
+        RelPath::new(names.join("/"))
+    }
+
     fn entry(&self, path: RelPath, meta: &Metadata) -> FileEntry {
         FileEntry {
             kind: if meta.is_dir() {
@@ -249,7 +262,11 @@ impl Storage for DiskStorage {
             Err(e) => return Err(e),
         };
         match self.visible_meta(path, &location) {
-            Ok(meta) => Ok(meta.map(|meta| self.entry(path.clone(), &meta))),
+            Ok(Some(meta)) => {
+                let path = self.stored_path(path)?;
+                Ok(Some(self.entry(path, &meta)))
+            }
+            Ok(None) => Ok(None),
             Err(e)
                 if matches!(
                     e.kind(),

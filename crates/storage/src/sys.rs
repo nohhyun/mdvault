@@ -38,6 +38,56 @@ pub fn unsupported(error: &io::Error) -> bool {
     matches!(error.raw_os_error(), Some(libc::ENOTSUP | libc::EINVAL))
 }
 
+/// The name as stored on disk, which can differ from the one asked for in case or
+/// Unicode form. Doesn't open the file, so it never triggers a download.
+pub fn stored_name(path: &Path) -> io::Result<String> {
+    #[repr(C, packed(4))]
+    struct Reply {
+        length: u32,
+        name: libc::attrreference_t,
+        text: [u8; 1024],
+    }
+    let path = c_path(path)?;
+    let mut wanted = libc::attrlist {
+        bitmapcount: libc::ATTR_BIT_MAP_COUNT,
+        reserved: 0,
+        commonattr: libc::ATTR_CMN_NAME,
+        volattr: 0,
+        dirattr: 0,
+        fileattr: 0,
+        forkattr: 0,
+    };
+    let empty = libc::attrreference_t {
+        attr_dataoffset: 0,
+        attr_length: 0,
+    };
+    let mut reply = Reply {
+        length: 0,
+        name: empty,
+        text: [0; 1024],
+    };
+    // SAFETY: the reply buffer is writable for the size passed, and the kernel never
+    // writes beyond that size.
+    check(unsafe {
+        libc::getattrlist(
+            path.as_ptr(),
+            (&raw mut wanted).cast(),
+            (&raw mut reply).cast(),
+            size_of::<Reply>(),
+            libc::FSOPT_NOFOLLOW as _,
+        )
+    })?;
+    // The offset counts from the reference itself, which the text directly follows.
+    let name = reply.name;
+    let start = name.attr_dataoffset as usize - size_of::<libc::attrreference_t>();
+    let end = start + (name.attr_length as usize).saturating_sub(1);
+    let text = reply
+        .text
+        .get(start..end)
+        .ok_or(io::ErrorKind::InvalidData)?;
+    String::from_utf8(text.to_vec()).map_err(|_| io::ErrorKind::InvalidData.into())
+}
+
 /// Copies permissions, access lists and extended attributes (Finder tags and so on).
 pub fn copy_metadata(from: &Path, to: &Path) -> io::Result<()> {
     let (from, to) = (c_path(from)?, c_path(to)?);

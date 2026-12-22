@@ -75,6 +75,7 @@ fn contract(s: &dyn Storage) {
         Err(Error::InvalidPath(_))
     ));
     s.rename(&p("b.md"), &p("B.md")).unwrap();
+    assert_eq!(s.stat(&p("b.md")).unwrap().unwrap().path, p("B.md"));
     s.rename(&p("dir"), &p("new/place")).unwrap();
 
     let mut found: Vec<_> = s

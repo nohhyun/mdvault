@@ -130,7 +130,9 @@ impl Storage for MemoryStorage {
 
     fn stat(&self, path: &RelPath) -> Result<Option<FileEntry>> {
         let state = self.state();
-        Ok(state.nodes.get(path).map(|node| state.entry(path, node)))
+        Ok(state
+            .taken(path)
+            .map(|path| state.entry(path, &state.nodes[path])))
     }
 
     fn read(&self, path: &RelPath, mode: ReadMode) -> Result<FileContent> {

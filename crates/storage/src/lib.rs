@@ -2,6 +2,7 @@
 
 mod disk;
 mod icloud;
+mod journal;
 mod memory;
 mod path;
 mod read_only;
@@ -9,6 +10,7 @@ mod sys;
 mod watch;
 
 pub use disk::DiskStorage;
+pub use journal::{DiskJournal, JournalStore, MemoryJournal};
 pub use memory::MemoryStorage;
 pub use path::RelPath;
 pub use read_only::ReadOnlyStorage;
@@ -163,6 +165,7 @@ pub trait Storage: Send + Sync {
     /// Every visible file and folder. Never downloads anything.
     fn scan(&self) -> Result<Vec<FileEntry>>;
     /// One entry, or `None` if it doesn't exist. Never downloads anything.
+    /// The entry's path has the spelling used on disk, which can differ in case from `path`.
     fn stat(&self, path: &RelPath) -> Result<Option<FileEntry>>;
     fn read(&self, path: &RelPath, mode: ReadMode) -> Result<FileContent>;
     /// Replaces a file, only if it still holds the version identified by `base`.
