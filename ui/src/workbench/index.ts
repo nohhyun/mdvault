@@ -1,4 +1,4 @@
-import { type Api, describe, type Host, type Kind, type TreeEntry } from "../api";
+import { type Api, describe, type ExportFormat, type Host, type Kind, type TreeEntry } from "../api";
 import type { Doc, Documents } from "../documents";
 import { debounce, Emitter, h } from "../dom";
 import { ask, contextMenu, type MenuItem, notice, type Question } from "./dialogs";
@@ -35,6 +35,7 @@ export interface Viewer {
   /** Switches between reading and editing, if the viewer has both. */
   toggleEdit?(): void;
   print?(): Promise<void>;
+  export?(format: ExportFormat): Promise<void>;
   destroy(): unknown;
 }
 
@@ -141,6 +142,10 @@ export class Workbench extends Emitter<Events> {
     this.command("forward", { keys: "mod+]", run: () => this.#travel(1) });
     this.command("find", { keys: "mod+f", run: () => this.#viewer?.find?.() });
     this.command("print", { keys: "mod+shift+p", run: () => this.#viewer?.print?.() });
+    const formats: Record<string, ExportFormat> = { html: "html", word: "word", pdf: "pdf", latex: "latex", "latex-pdf": "latexPdf" };
+    for (const [id, format] of Object.entries(formats)) {
+      this.command(`export-${id}`, { run: () => this.#viewer?.export?.(format) });
+    }
     this.command("toggle-edit", { keys: "mod+e", run: () => this.#viewer?.toggleEdit?.() });
   }
 

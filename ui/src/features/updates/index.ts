@@ -1,5 +1,6 @@
 import { describe, type Host } from "../../api";
 import type { Documents } from "../../documents";
+import { h } from "../../dom";
 import { ask, type Feature, notice } from "../../workbench";
 
 let running = false;
@@ -55,6 +56,18 @@ async function update(host: Host, documents?: Documents): Promise<void> {
   if (await allSaved(`mdvault ${newer.version} is installed and will be used the next time you open it.`)) await host.restart();
 }
 
+/** Shows what changed in each version, newest first. Comes with the app, so it works offline. */
+export async function showReleaseNotes(host: Host): Promise<void> {
+  const versions = (await host.releaseNotes()).split(/^## /m).slice(1);
+  const body = versions.flatMap((version) => {
+    const [name, ...lines] = version.trim().split("\n");
+    const changes = lines.filter((line) => line.startsWith("- ")).map((line) => h("li", {}, line.slice(2)));
+    return [h("h3", {}, name!), h("ul", {}, ...changes)];
+  });
+  await ask({ title: "Release Notes", body, buttons: [{ id: "close", label: "Close", primary: true }] });
+}
+
 export const updates = (host: Host): Feature => ({ documents, workbench }) => {
+  workbench.command("release-notes", { run: () => showReleaseNotes(host) });
   workbench.command("check-updates", { run: () => checkForUpdates(host, documents) });
 };

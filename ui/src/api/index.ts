@@ -1,3 +1,6 @@
+import type { Exported } from "./types/Exported";
+import type { ExportFile } from "./types/ExportFile";
+import type { ExportFormat } from "./types/ExportFormat";
 import type { Failure } from "./types/Failure";
 import type { LinkKind } from "./types/LinkKind";
 import type { LinkSuggestion } from "./types/LinkSuggestion";
@@ -15,7 +18,7 @@ import type { VaultEvent } from "./types/VaultEvent";
 import type { VaultInfo } from "./types/VaultInfo";
 
 export type {
-  Failure, LinkKind, LinkSuggestion, NoteMatches, NoteText, RenamePreview, RenameResult, SaveResult,
+  Exported, ExportFile, ExportFormat, Failure, LinkKind, LinkSuggestion, NoteMatches, NoteText, RenamePreview, RenameResult, SaveResult,
   SearchResult, Session, TextFormat, TreeEntry, UpdateCheck, VaultEvent, VaultInfo,
 };
 export type { FailureCode } from "./types/FailureCode";
@@ -39,6 +42,8 @@ export interface Host {
   installUpdate(): Promise<void>;
   /** Leaves without asking, like `quit`. */
   restart(): Promise<void>;
+  /** What changed in each version, as Markdown. */
+  releaseNotes(): Promise<string>;
   /** Shows the releases in the browser. */
   openDownloads(): Promise<void>;
 }
@@ -73,6 +78,12 @@ export interface Api {
   reveal(path: string): Promise<void>;
   /** Opens the print panel for what the print styles show. `title` is the name of a saved PDF. */
   print(title: string): Promise<void>;
+  /** Asks where to save, then writes the files in that format. `null` if the reader cancels. */
+  exportFiles(format: ExportFormat, title: string, files: ExportFile[]): Promise<Exported | null>;
+  /** The same for what the print styles show. */
+  exportPdf(title: string): Promise<Exported | null>;
+  /** Shows the last exported file in Finder. */
+  revealExport(): Promise<void>;
 }
 
 export function isFailure(e: unknown): e is Failure {

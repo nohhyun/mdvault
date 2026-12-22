@@ -1,4 +1,4 @@
-import type { Api, Failure, Host, NoteMatches, NoteText, RenamePreview, VaultEvent, VaultInfo } from "./index";
+import type { Api, ExportFile, Failure, Host, NoteMatches, NoteText, RenamePreview, VaultEvent, VaultInfo } from "./index";
 
 /** A stand-in for the core, for tests and for running the window in a browser. */
 export class FakeVault implements Api {
@@ -156,6 +156,19 @@ export class FakeVault implements Api {
   async print(title: string) {
     this.calls.push(`print ${title}`);
   }
+  exported: ExportFile[] = [];
+  async exportFiles(format: string, title: string, files: ExportFile[]) {
+    this.calls.push(`export ${format} ${title}`);
+    this.exported = files;
+    return { name: `${title}.${format}`, missing: [] };
+  }
+  async exportPdf(title: string) {
+    this.calls.push(`export pdf ${title}`);
+    return { name: `${title}.pdf`, missing: [] };
+  }
+  async revealExport() {
+    this.calls.push("reveal export");
+  }
 }
 
 export function connectFake(vault: FakeVault): Host {
@@ -166,6 +179,7 @@ export function connectFake(vault: FakeVault): Host {
     checkUpdate: async () => ({ current: "0.0.0", newer: null }),
     downloadUpdate: async () => void vault.calls.push("download update"),
     installUpdate: async () => void vault.calls.push("install update"),
+    releaseNotes: async () => "# Changelog\n\n## 0.2.0\n\n- Second\n\n## 0.1.0\n\n- First\n",
     restart: async () => void vault.calls.push("restart"),
     openDownloads: async () => void vault.calls.push("open downloads"),
     onMenu: () => {},

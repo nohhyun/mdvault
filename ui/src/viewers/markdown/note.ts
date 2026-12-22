@@ -1,0 +1,29 @@
+import type { Api } from "../../api";
+import type { Doc } from "../../documents";
+import { h } from "../../dom";
+import { highlight } from "./highlight";
+
+/** The formatted note as it is now, saved or not, ready to leave the app: code is colored, and
+ *  links to other notes are plain text. */
+export async function finishedNote(api: Api, doc: Doc): Promise<HTMLElement> {
+  const note = h("article");
+  // Never attached to the page, so images don't load until something asks for them.
+  note.innerHTML = await api.render(doc.path, doc.text);
+  for (const link of note.querySelectorAll<HTMLElement>("a.internal, a.unresolved")) {
+    const heading = link.dataset.path === undefined && link.dataset.at ? findHeading(note, link.dataset.at) : null;
+    if (heading?.id) link.replaceWith(h("a", { href: `#${heading.id}` }, ...link.childNodes));
+    else link.replaceWith(...link.childNodes);
+  }
+  // Ids from notes carry a prefix.
+  for (const link of note.querySelectorAll(".footnote-reference a")) {
+    link.setAttribute("href", (link.getAttribute("href") ?? "").replace(/^#(?!md-)/, "#md-"));
+  }
+  await highlight(note, () => true, () => {});
+  return note;
+}
+
+function findHeading(note: HTMLElement, at: string): Element | undefined {
+  const plain = (s: string) => s.trim().toLowerCase();
+  return [...note.querySelectorAll("h1, h2, h3, h4, h5, h6")]
+    .find((el) => el.id === `md-${at}` || el.id === `md-${plain(at)}` || plain(el.textContent ?? "") === plain(at));
+}

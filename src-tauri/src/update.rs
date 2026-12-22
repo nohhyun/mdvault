@@ -162,8 +162,12 @@ mod tests {
     fn only_replaces_copies_in_an_applications_folder() {
         let inside = |p: &str| in_applications(Path::new(p));
         assert!(inside("/Applications/mdvault.app/Contents/MacOS/mdvault"));
-        assert!(inside("/Users/x/Applications/mdvault.app/Contents/MacOS/mdvault"));
-        assert!(!inside("/x/target/release/bundle/macos/mdvault.app/Contents/MacOS/mdvault"));
+        assert!(inside(
+            "/Users/x/Applications/mdvault.app/Contents/MacOS/mdvault"
+        ));
+        assert!(!inside(
+            "/x/target/release/bundle/macos/mdvault.app/Contents/MacOS/mdvault"
+        ));
         assert!(!inside("/x/target/release/mdvault"));
         assert!(!inside("/Applications/mdvault"));
     }

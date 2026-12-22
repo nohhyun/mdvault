@@ -144,6 +144,9 @@ dialog::backdrop { background: #0003; }
 dialog h2 { font-size: 15px; margin: 0 0 10px; }
 dialog .body { max-height: 40vh; overflow-y: auto; overflow-wrap: anywhere; color: var(--soft); }
 dialog p { margin: 0 0 10px; }
+dialog h3 { font-size: 13px; margin: 14px 0 4px; color: var(--text); }
+dialog ul { margin: 0; padding-left: 18px; }
+dialog li { margin: 3px 0; }
 dialog .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 dialog.switcher { margin-top: 12vh; width: 560px; padding: 10px; }
 .switcher input { font-size: 15px; padding: 8px 10px; }

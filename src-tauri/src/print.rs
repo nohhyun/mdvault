@@ -5,9 +5,12 @@ use crate::commands::{Failure, Reply};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2_app_kit::{NSPrintHeaderAndFooter, NSPrintInfo, NSPrintPanelOptions};
-use objc2_foundation::{NSCopying, NSNumber, NSPoint, NSRect, NSString};
+use objc2_app_kit::{
+    NSPrintHeaderAndFooter, NSPrintInfo, NSPrintJobSavingURL, NSPrintPanelOptions, NSPrintSaveJob,
+};
+use objc2_foundation::{NSCopying, NSNumber, NSPoint, NSRect, NSString, NSURL};
 use objc2_web_kit::WKWebView;
+use std::path::{Path, PathBuf};
 use tauri::WebviewWindow;
 
 /// In points, 72 to an inch. Wide sides keep the lines short enough to read well.
@@ -18,15 +21,28 @@ const SIDES: f64 = 83.0;
 /// `title` becomes the suggested name of a PDF.
 #[tauri::command]
 pub fn print(window: WebviewWindow, title: String) -> Reply<()> {
+    #[cfg(feature = "smoke")]
+    let to = std::env::var_os("MDVAULT_PRINT_TO").map(PathBuf::from);
+    #[cfg(not(feature = "smoke"))]
+    let to = None;
+    start(&window, title, to)
+}
+
+/// Prints to a PDF without asking anything. Returns before it's written.
+pub fn to_file(window: &WebviewWindow, title: &str, file: &Path) -> Reply<()> {
+    start(window, title.to_owned(), Some(file.to_owned()))
+}
+
+fn start(window: &WebviewWindow, title: String, to: Option<PathBuf>) -> Reply<()> {
     window
         .with_webview(move |webview| {
             // SAFETY: Tauri runs this on the main thread, with a valid WKWebView.
-            unsafe { run(&*webview.inner().cast::<WKWebView>(), &title) }
+            unsafe { run(&*webview.inner().cast::<WKWebView>(), &title, to.as_deref()) }
         })
         .map_err(Failure::other)
 }
 
-unsafe fn run(webview: &WKWebView, title: &str) {
+unsafe fn run(webview: &WKWebView, title: &str, to: Option<&Path>) {
     if MainThreadMarker::new().is_none() {
         return;
     }
@@ -44,13 +60,9 @@ unsafe fn run(webview: &WKWebView, title: &str) {
         let yes: &AnyObject = &NSNumber::new_bool(true);
         info.dictionary().insert(NSPrintHeaderAndFooter, yes);
     }
-    #[cfg(feature = "smoke")]
-    let file = std::env::var("MDVAULT_PRINT_TO").ok();
-    #[cfg(feature = "smoke")]
-    if let Some(file) = &file {
-        use objc2_app_kit::{NSPrintJobSavingURL, NSPrintSaveJob};
+    if let Some(file) = to {
         info.setJobDisposition(unsafe { NSPrintSaveJob });
-        let url = objc2_foundation::NSURL::fileURLWithPath(&NSString::from_str(file));
+        let url = NSURL::fileURLWithPath(&NSString::from_str(&file.to_string_lossy()));
         unsafe { info.dictionary().insert(NSPrintJobSavingURL, &url) };
     }
 
@@ -67,8 +79,7 @@ unsafe fn run(webview: &WKWebView, title: &str) {
             | NSPrintPanelOptions::ShowsOrientation
             | NSPrintPanelOptions::ShowsScaling,
     );
-    #[cfg(feature = "smoke")]
-    if file.is_some() {
+    if to.is_some() {
         operation.setShowsPrintPanel(false);
         operation.setShowsProgressPanel(false);
     }

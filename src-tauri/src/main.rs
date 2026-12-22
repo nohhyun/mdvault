@@ -1,6 +1,7 @@
 //! Connects the engine to the window.
 
 mod commands;
+mod export;
 mod keys;
 mod menu;
 mod print;
@@ -89,7 +90,13 @@ fn main() {
             commands::open_external,
             commands::open_file,
             commands::reveal,
+            commands::release_notes,
+            #[cfg(feature = "smoke")]
+            commands::choose_menu,
             print::print,
+            export::export_files,
+            export::export_pdf,
+            export::reveal_export,
             update::check_update,
             update::download_update,
             update::install_update,

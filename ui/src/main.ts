@@ -7,7 +7,7 @@ import { rename } from "./features/rename";
 import { search } from "./features/search";
 import { switcher } from "./features/switcher";
 import { tree } from "./features/tree";
-import { checkForUpdates, updates } from "./features/updates";
+import { checkForUpdates, showReleaseNotes, updates } from "./features/updates";
 import { type Feature, type ViewerFactory, Workbench } from "./workbench";
 
 // The one place that knows which features and viewers exist.
@@ -74,6 +74,7 @@ async function start(): Promise<void> {
     else if (id === "quit") void host.quit();
     else if (id === "open-vault") void choose(host);
     else if (id === "check-updates") void checkForUpdates(host);
+    else if (id === "release-notes") void showReleaseNotes(host);
   });
   host.onFailure((message) => workbench?.notice(message, { bad: true }));
   const info = await host.startup();

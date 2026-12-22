@@ -1,3 +1,4 @@
+import type { ExportFormat } from "../../api";
 import type { Doc } from "../../documents";
 import { h } from "../../dom";
 import type { AppContext, Location, Viewer, ViewerFactory } from "../../workbench";
@@ -128,6 +129,12 @@ class MarkdownViewer implements Viewer {
 
   async print(): Promise<void> {
     if (this.#doc) await printNote(this.ctx.api, this.#doc);
+  }
+
+  async export(format: ExportFormat): Promise<void> {
+    const doc = this.#doc;
+    // Loaded when first needed.
+    if (doc) await (await import("./export")).exportNote(this.ctx.api, doc, format);
   }
 
   focus(): void {

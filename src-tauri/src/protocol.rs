@@ -57,6 +57,8 @@ pub fn respond(state: &AppState, url_path: &str) -> Response<Vec<u8>> {
         .header("Content-Type", mime)
         .header("X-Content-Type-Options", "nosniff")
         .header("Cache-Control", "no-cache")
+        // Lets the app's own page draw an image again for an export.
+        .header("Access-Control-Allow-Origin", "tauri://localhost")
         // For an SVG opened on its own. Inside <img> it can't run scripts anyway.
         .header(
             "Content-Security-Policy",

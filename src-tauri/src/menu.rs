@@ -23,6 +23,17 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         // Not the standard item, which would quit without waiting for saves.
         .item(&item("quit", "Quit mdvault", "Cmd+Q")?)
         .build()?;
+    let mut export = SubmenuBuilder::new(app, "Export")
+        .item(&item("export-html", "Web Page…", "")?)
+        .item(&item("export-word", "Word or Google Docs…", "")?)
+        .item(&item("export-pdf", "PDF…", "")?)
+        .separator();
+    if crate::export::latex().is_some() {
+        export = export.item(&item("export-latex-pdf", "PDF, Typeset with LaTeX…", "")?);
+    }
+    let export = export
+        .item(&item("export-latex", "LaTeX Source…", "")?)
+        .build()?;
     let file = SubmenuBuilder::new(app, "File")
         .item(&item("new-note", "New Note", "Cmd+N")?)
         .item(&item("open-vault", "Open Vault…", "Cmd+O")?)
@@ -31,6 +42,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .item(&item("rename", "Rename or Move…", "")?)
         .item(&item("undo-rename", "Undo Last Rename", "")?)
         .separator()
+        .item(&export)
         .item(&item("print", "Print…", "Cmd+Shift+P")?)
         .separator()
         .item(&item("close-tab", "Close Tab", "Cmd+W")?)
@@ -61,5 +73,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .minimize()
         .fullscreen()
         .build()?;
-    Menu::with_items(app, &[&app_menu, &file, &edit, &view, &window])
+    let help = SubmenuBuilder::new(app, "Help")
+        .item(&item("release-notes", "Release Notes", "")?)
+        .build()?;
+    Menu::with_items(app, &[&app_menu, &file, &edit, &view, &window, &help])
 }

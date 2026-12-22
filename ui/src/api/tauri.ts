@@ -27,6 +27,7 @@ export async function connect(): Promise<Host> {
     checkUpdate: () => invoke("check_update"),
     downloadUpdate: () => invoke("download_update"),
     installUpdate: () => invoke("install_update"),
+    releaseNotes: () => invoke("release_notes"),
     restart: () => invoke("restart"),
     openDownloads: () => invoke("open_external", { url: "https://github.com/nohhyun/mdvault/releases" }),
     onMenu: (handler) => void menu.push(handler),
@@ -70,5 +71,8 @@ function api(info: VaultInfo, onEvent: Api["onEvent"]): Api {
     openFile: (item) => call("open_file", { item }),
     reveal: (item) => call("reveal", { item }),
     print: (title) => invoke("print", { title }),
+    exportFiles: (format, title, files) => invoke("export_files", { format, title, files }),
+    exportPdf: (title) => invoke("export_pdf", { title }),
+    revealExport: () => invoke("reveal_export"),
   };
 }

@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type { Host } from "../src/api";
 import { connectFake, FakeVault } from "../src/api/fake";
 import { Documents } from "../src/documents";
-import { checkForUpdates } from "../src/features/updates";
+import { checkForUpdates, showReleaseNotes } from "../src/features/updates";
 
 let vault: FakeVault;
 let documents: Documents;
@@ -78,4 +78,12 @@ it("points to the downloads when this copy can't replace itself", async () => {
   await choose("Open Download Page");
   await done;
   expect(vault.calls).toEqual(["open downloads"]);
+});
+
+it("shows the release notes that come with the app", async () => {
+  const shown = showReleaseNotes(connectFake(new FakeVault({})));
+  await vi.waitFor(() => expect(document.querySelector("dialog")).not.toBeNull());
+  expect(document.querySelector("dialog .body")!.textContent).toBe("0.2.0Second0.1.0First");
+  document.querySelector<HTMLButtonElement>("dialog button.primary")!.click();
+  await shown;
 });

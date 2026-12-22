@@ -4,7 +4,8 @@ A small, offline Mac app for a folder of Markdown notes, built with Rust, Tauri 
 
 - Notes open formatted. Edit shows the Markdown source.
 - `[[wiki links]]`, relative Markdown links, and backlinks.
-- Printing, or saving as a PDF, with book-like typography.
+- Printing, with book-like typography.
+- Export to a web page, Word (which Google Docs opens), PDF and LaTeX.
 - Search across all notes, and a quick switcher.
 - Renaming or moving a note updates the links to it, and can be undone.
 - Notes stay plain files. If one changes on disk while you edit it, nothing is overwritten.
@@ -41,6 +42,10 @@ makes sure that it still notices when each of these is broken:
 
     scripts/print-test.sh [--self-check] <new folder>
 
+Exports, in the real app. Exports a difficult note in every format and checks the files. Needs LaTeX:
+
+    scripts/export-test.sh <new folder>
+
 Updates, tried against a server on this Mac. The test copy gets its own key, so the real one isn't used:
 
     ui/node_modules/.bin/tauri signer generate --ci -p test -w <folder>/test.key
@@ -75,7 +80,8 @@ To release a version:
 
        git tag v0.2.0 && git push origin main v0.2.0
 
-3. Run the checks that need a real Mac: `scripts/smoke.sh`, `scripts/print-test.sh`, `scripts/measure.py`, and the iCloud test
+3. Run the checks that need a real Mac: `scripts/smoke.sh`, `scripts/print-test.sh`, `scripts/export-test.sh`,
+   `scripts/measure.py`, and the iCloud test
    if `crates/storage` changed.
 4. Install the `.pkg` from the draft on the Releases page, and try it.
 5. Publish the draft. From then on, Check for Updates… offers it.

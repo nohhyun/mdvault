@@ -2,7 +2,8 @@ import { h } from "../dom";
 
 export interface Question {
   title: string;
-  body?: string[];
+  /** Paragraphs, or elements of your own. */
+  body?: (string | HTMLElement)[];
   /** Adds a text field with this value. */
   input?: string;
   /** Part of the input to select. */
@@ -19,7 +20,7 @@ export function ask(question: Question): Promise<{ button: string; value: string
       dialog.remove();
       resolve(button === null ? null : { button, value: field.value });
     };
-    const body = (question.body ?? []).map((line) => h("p", {}, line));
+    const body = (question.body ?? []).map((part) => (typeof part === "string" ? h("p", {}, part) : part));
     const buttons = question.buttons.map((b) => {
       const kind = b.primary ? "button.primary" : b.danger ? "button.danger" : "button";
       return h(kind as "button", { type: "button", onclick: () => finish(b.id) }, b.label);

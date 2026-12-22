@@ -199,6 +199,19 @@ pub fn save_session(state: State<AppState>, vault_id: u32, session: Session) -> 
         .map_err(Failure::other)
 }
 
+/// What changed in each version.
+#[tauri::command]
+pub fn release_notes() -> &'static str {
+    include_str!("../../CHANGELOG.md")
+}
+
+/// Lets a test script choose from the menu bar.
+#[cfg(feature = "smoke")]
+#[tauri::command]
+pub fn choose_menu(app: AppHandle, id: &str) {
+    let _ = app.emit("menu", id);
+}
+
 pub fn remember_window(app: &AppHandle, state: &AppState) {
     if let Some(window) = app.get_webview_window("main")
         && let (Ok(size), Ok(scale)) = (window.inner_size(), window.scale_factor())
@@ -395,7 +408,7 @@ pub fn reveal(state: State<AppState>, vault_id: u32, item: &str) -> Reply<()> {
     run_open(&["-R".as_ref(), real.as_os_str()])
 }
 
-fn run_open(args: &[&std::ffi::OsStr]) -> Reply<()> {
+pub fn run_open(args: &[&std::ffi::OsStr]) -> Reply<()> {
     let status = Command::new("/usr/bin/open")
         .args(args)
         .status()

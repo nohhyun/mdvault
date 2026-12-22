@@ -38,6 +38,7 @@ pub struct AppState {
     open: Mutex<HashMap<u32, Arc<OpenVault>>>,
     next_id: AtomicU32,
     settings: Mutex<Settings>,
+    exported: Mutex<Option<PathBuf>>,
     pub data: PathBuf,
     pub read_only: bool,
 }
@@ -57,6 +58,7 @@ impl AppState {
             open: Mutex::default(),
             next_id: AtomicU32::new(1),
             settings: Mutex::new(settings),
+            exported: Mutex::default(),
             data,
             read_only,
         }
@@ -97,6 +99,15 @@ impl AppState {
 
     pub fn last_vault(&self) -> Option<PathBuf> {
         lock(&self.settings).last_vault.clone()
+    }
+
+    /// The last file made by an export.
+    pub fn exported(&self) -> Option<PathBuf> {
+        lock(&self.exported).clone()
+    }
+
+    pub fn set_exported(&self, file: PathBuf) {
+        *lock(&self.exported) = Some(file);
     }
 
     pub fn window(&self) -> (f64, f64) {
