@@ -153,6 +153,9 @@ export class FakeVault implements Api {
   async reveal(path: string) {
     this.calls.push(`reveal ${path}`);
   }
+  async print(title: string) {
+    this.calls.push(`print ${title}`);
+  }
 }
 
 export function connectFake(vault: FakeVault): Host {

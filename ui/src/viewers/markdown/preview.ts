@@ -1,10 +1,8 @@
-import { LanguageDescription } from "@codemirror/language";
-import { languages } from "@codemirror/language-data";
-import { classHighlighter, highlightCode } from "@lezer/highlight";
 import { describe } from "../../api";
 import type { Doc } from "../../documents";
 import { debounce, h } from "../../dom";
 import { type AppContext, parseLocation } from "../../workbench";
+import { highlight } from "./highlight";
 
 /** The rendered note. The HTML comes from the core, already sanitized. */
 export class Preview {
@@ -54,28 +52,9 @@ export class Preview {
       if (this.#wanted !== null) this.scrollTo(this.#wanted);
       this.#wanted = null;
       this.onRendered();
-      void this.#highlight(turn);
+      void highlight(this.body, () => turn === this.#turn, () => this.onRendered());
     } catch (e) {
       this.body.replaceChildren(h("p.empty", {}, describe(e)));
-    }
-  }
-
-  /** Colors code blocks, loading each language when it's first needed. */
-  async #highlight(turn: number): Promise<void> {
-    for (const code of this.body.querySelectorAll<HTMLElement>("pre > code[class^=language-]")) {
-      const name = code.className.replace(/^language-/, "").split(/\s/)[0]!;
-      const language = LanguageDescription.matchLanguageName(languages, name);
-      if (!language) continue;
-      const support = await language.load().catch(() => null);
-      if (turn !== this.#turn) return;
-      if (!support) continue;
-      const text = code.textContent ?? "";
-      const out = document.createDocumentFragment();
-      highlightCode(text, support.language.parser.parse(text), classHighlighter,
-        (part, classes) => out.append(classes ? h("span", { className: classes }, part) : part),
-        () => out.append("\n"));
-      code.replaceChildren(out);
-      this.onRendered();
     }
   }
 

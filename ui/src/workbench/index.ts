@@ -34,6 +34,7 @@ export interface Viewer {
   focus?(): void;
   /** Switches between reading and editing, if the viewer has both. */
   toggleEdit?(): void;
+  print?(): Promise<void>;
   destroy(): unknown;
 }
 
@@ -139,6 +140,7 @@ export class Workbench extends Emitter<Events> {
     this.command("back", { keys: "mod+[", run: () => this.#travel(-1) });
     this.command("forward", { keys: "mod+]", run: () => this.#travel(1) });
     this.command("find", { keys: "mod+f", run: () => this.#viewer?.find?.() });
+    this.command("print", { keys: "mod+shift+p", run: () => this.#viewer?.print?.() });
     this.command("toggle-edit", { keys: "mod+e", run: () => this.#viewer?.toggleEdit?.() });
   }
 

@@ -4,6 +4,7 @@ import type { AppContext, Location, Viewer, ViewerFactory } from "../../workbenc
 import { Editor, type EditorSnapshot } from "./editor";
 import { FindBar } from "./find";
 import { Preview } from "./preview";
+import { printNote } from "./print";
 
 /** What a tab remembers while another one is shown. */
 interface Kept {
@@ -123,6 +124,10 @@ class MarkdownViewer implements Viewer {
   find(): void {
     if (this.#editing) this.#editor?.find();
     else this.#find?.open();
+  }
+
+  async print(): Promise<void> {
+    if (this.#doc) await printNote(this.ctx.api, this.#doc);
   }
 
   focus(): void {

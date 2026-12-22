@@ -159,6 +159,15 @@
     field.dispatchEvent(new Event("input"));
     await until("result", () => $(".result mark")?.textContent === "theirs");
   });
+  await step("print", async () => {
+    await goTo("two");
+    await until("formatted", () => $(".preview td"));
+    key("p", { shiftKey: true });
+    await until("sheet", () => $(".sheet td") && $(".sheet img").naturalWidth > 0);
+    // The page takes on the print styles for a moment.
+    await until("hidden on screen", () => !$(".sheet").offsetHeight && $("#app").offsetHeight);
+    // The test runner looks at the file.
+  });
   await step("escaping the vault is refused", async () => {
     for (const note of ["../outside.md", "/etc/hosts", ".obsidian/app.json"]) {
       const text = await invoke("read_note", { vaultId, note }).catch(() => null);

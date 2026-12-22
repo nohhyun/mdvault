@@ -71,6 +71,8 @@ export interface Api {
   openExternal(url: string): Promise<void>;
   openFile(path: string): Promise<void>;
   reveal(path: string): Promise<void>;
+  /** Opens the print panel for what the print styles show. `title` is the name of a saved PDF. */
+  print(title: string): Promise<void>;
 }
 
 export function isFailure(e: unknown): e is Failure {

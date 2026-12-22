@@ -3,6 +3,7 @@
 mod commands;
 mod keys;
 mod menu;
+mod print;
 mod protocol;
 mod state;
 mod update;
@@ -88,6 +89,7 @@ fn main() {
             commands::open_external,
             commands::open_file,
             commands::reveal,
+            print::print,
             update::check_update,
             update::download_update,
             update::install_update,

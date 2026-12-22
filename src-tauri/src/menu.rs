@@ -31,6 +31,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .item(&item("rename", "Rename or Move…", "")?)
         .item(&item("undo-rename", "Undo Last Rename", "")?)
         .separator()
+        .item(&item("print", "Print…", "Cmd+Shift+P")?)
+        .separator()
         .item(&item("close-tab", "Close Tab", "Cmd+W")?)
         .build()?;
     // Undo and redo are left to the editor, which keeps its own history.

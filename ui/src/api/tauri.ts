@@ -69,5 +69,6 @@ function api(info: VaultInfo, onEvent: Api["onEvent"]): Api {
     openExternal: (url) => invoke("open_external", { url }),
     openFile: (item) => call("open_file", { item }),
     reveal: (item) => call("reveal", { item }),
+    print: (title) => invoke("print", { title }),
   };
 }

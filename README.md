@@ -4,6 +4,7 @@ A small, offline Mac app for a folder of Markdown notes, built with Rust, Tauri 
 
 - Notes open formatted. Edit shows the Markdown source.
 - `[[wiki links]]`, relative Markdown links, and backlinks.
+- Printing, or saving as a PDF, with book-like typography.
 - Search across all notes, and a quick switcher.
 - Renaming or moving a note updates the links to it, and can be undone.
 - Notes stay plain files. If one changes on disk while you edit it, nothing is overwritten.
