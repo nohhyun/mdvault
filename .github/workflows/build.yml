@@ -1,6 +1,6 @@
 # Tests every push and pull request, and builds the installer.
 # Pushing a tag such as v0.2.0 also makes a draft release, which only the owner sees until
-# it is published by hand.
+# it is published by hand. A tag such as v0.4.0-beta.1 makes a preview: a GitHub pre-release.
 name: Build
 
 on:
@@ -132,5 +132,6 @@ jobs:
           version=${GITHUB_REF_NAME#v}
           python3 scripts/release.py notes "$version" > notes.md
           python3 scripts/release.py manifest "$version" files/mdvault.app.tar.gz files/latest.json
-          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "mdvault $version" --notes-file notes.md \
+          case $version in *-*) preview=--prerelease ;; *) preview= ;; esac
+          gh release create "$GITHUB_REF_NAME" --draft $preview --verify-tag --title "mdvault $version" --notes-file notes.md \
             files/*.pkg files/mdvault.app.tar.gz files/latest.json

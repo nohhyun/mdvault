@@ -23,6 +23,10 @@
     // The test runner now makes the record look unfinished.
     while (!(await has("go.md"))) await new Promise((r) => setTimeout(r, 50));
   }
+  if (await has("include.md")) {
+    await invoke("choose_menu", { id: "include-previews" });
+    await new Promise((r) => setTimeout(r, 200));
+  }
   await attempt("check", () => invoke("check_update"));
   await attempt("download", () => invoke("download_update"));
   await attempt("install", () => invoke("install_update"));

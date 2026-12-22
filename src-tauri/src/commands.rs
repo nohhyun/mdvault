@@ -209,7 +209,7 @@ pub fn release_notes() -> &'static str {
 #[cfg(feature = "smoke")]
 #[tauri::command]
 pub fn choose_menu(app: AppHandle, id: &str) {
-    let _ = app.emit("menu", id);
+    crate::menu::chosen(&app, id);
 }
 
 pub fn remember_window(app: &AppHandle, state: &AppState) {

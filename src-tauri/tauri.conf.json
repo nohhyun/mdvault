@@ -21,6 +21,7 @@
     "macOS": { "minimumSystemVersion": "14.0", "signingIdentity": "-" }
   },
   "plugins": {
+    "previews": { "list": "https://api.github.com/repos/nohhyun/mdvault/releases" },
     "updater": {
       "endpoints": ["https://github.com/nohhyun/mdvault/releases/latest/download/latest.json"],
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IENGQzEzMkZBODE5ODMzQ0QKUldUTk01aUIrakxCejdxejk0NWhuY3pYM2wwTVJmNm9Cci92Y3N5RGE5c1hVeE82cXUyKzRQaFMK",

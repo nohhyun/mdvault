@@ -24,6 +24,8 @@ struct Settings {
     last_vault: Option<PathBuf>,
     window: Option<(f64, f64)>,
     sessions: HashMap<PathBuf, Session>,
+    /// Whether to offer preview versions as updates.
+    previews: bool,
 }
 
 pub struct OpenVault {
@@ -116,6 +118,15 @@ impl AppState {
 
     pub fn set_window(&self, size: (f64, f64)) -> io::Result<()> {
         lock(&self.settings).window = Some(size);
+        self.save_settings()
+    }
+
+    pub fn previews(&self) -> bool {
+        lock(&self.settings).previews
+    }
+
+    pub fn set_previews(&self, include: bool) -> io::Result<()> {
+        lock(&self.settings).previews = include;
         self.save_settings()
     }
 

@@ -27,14 +27,16 @@ async function update(host: Host, documents?: Documents): Promise<void> {
   };
 
   notice("Checking for updates…");
-  const { current, newer } = await host.checkUpdate();
-  if (!newer) return notice(`mdvault ${current} is the latest version.`);
+  const { current, preview, newer } = await host.checkUpdate();
+  if (!newer) return notice(preview ? `There is nothing newer than the preview you have, mdvault ${current}.` : `mdvault ${current} is the latest version.`);
 
-  const body = [`You have ${current}.`, ...newer.notes.split("\n").filter((line) => line.trim())];
+  const title = `mdvault ${newer.version}${newer.preview ? ", a preview," : ""} is available`;
+  const warning = newer.preview ? ["This version isn't finished and may have problems. Updates only go forward, so you'd keep it until a newer version is out."] : [];
+  const body = [`You have ${current}.`, ...warning, ...newer.notes.split("\n").filter((line) => line.trim())];
   const later = { id: "later", label: "Not Now" };
   if (!newer.installable) {
     const answer = await ask({
-      title: `mdvault ${newer.version} is available`,
+      title,
       body: [...body, "This copy can't update itself, because it isn't in your Applications folder."],
       buttons: [later, { id: "page", label: "Open Download Page", primary: true }],
     });
@@ -42,7 +44,7 @@ async function update(host: Host, documents?: Documents): Promise<void> {
     return;
   }
   const answer = await ask({
-    title: `mdvault ${newer.version} is available`,
+    title,
     body: [...body, "mdvault saves your notes and restarts. macOS may ask for your password."],
     buttons: [later, { id: "install", label: "Install and Restart", primary: true }],
   });

@@ -1,17 +1,20 @@
 //! Updates from GitHub, only when asked for. Nothing else in mdvault uses the network.
 //!
 //! The window calls these in order and saves all notes in between. The updater refuses files
-//! that aren't signed with our key, and versions that aren't newer.
+//! that aren't signed with our key, and versions that aren't newer. Previews are only offered
+//! when the user has included them.
 
 use crate::commands::{Failure, Reply, remember_window};
 use crate::keys::{Link, current_key};
+use crate::previews::{Release, newest, offers};
 use crate::state::AppState;
+use semver::Version;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
-use tauri::{AppHandle, State};
-use tauri_plugin_updater::{Error, Update, UpdaterExt};
+use tauri::{AppHandle, State, Url};
+use tauri_plugin_updater::{Error, Update, UpdaterBuilder, UpdaterExt};
 use ts_rs::TS;
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -19,7 +22,9 @@ use ts_rs::TS;
 #[ts(export)]
 pub struct UpdateCheck {
     pub current: String,
-    /// `null` if this is the latest version.
+    /// Whether this copy is a preview.
+    pub preview: bool,
+    /// `null` if there is nothing newer to offer.
     pub newer: Option<NewVersion>,
 }
 
@@ -28,6 +33,7 @@ pub struct UpdateCheck {
 #[ts(export)]
 pub struct NewVersion {
     pub version: String,
+    pub preview: bool,
     pub notes: String,
     /// False if this copy can't replace itself, because it isn't in an Applications folder.
     pub installable: bool,
@@ -75,19 +81,20 @@ fn in_applications(executable: &Path) -> bool {
 }
 
 #[tauri::command]
-pub async fn check_update(app: AppHandle, found: State<'_, Found>) -> Reply<UpdateCheck> {
+pub async fn check_update(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    found: State<'_, Found>,
+) -> Reply<UpdateCheck> {
     found.set(None);
-    let updater = app
-        .updater_builder()
-        .timeout(Duration::from_secs(20))
-        .build()
-        .map_err(describe)?;
-    let update = match updater.check().await.map_err(describe)? {
-        Some(update) => expect_current_key(&app, update)?,
+    let previews = state.previews();
+    let update = match find(&app, previews).await.map_err(describe)? {
+        Some(update) => expect_current_key(&app, update, previews)?,
         None => None,
     };
     let newer = update.as_ref().map(|u| NewVersion {
         version: u.version.clone(),
+        preview: Version::parse(&u.version).is_ok_and(|v| !v.pre.is_empty()),
         notes: u.body.clone().unwrap_or_default(),
         installable: std::env::current_exe().is_ok_and(|exe| in_applications(&exe)),
     });
@@ -98,13 +105,64 @@ pub async fn check_update(app: AppHandle, found: State<'_, Found>) -> Reply<Upda
     }
     Ok(UpdateCheck {
         current: app.package_info().version.to_string(),
+        preview: !app.package_info().version.pre.is_empty(),
         newer,
     })
 }
 
+const TIMEOUT: Duration = Duration::from_secs(20);
+
+fn updater(app: &AppHandle, previews: bool) -> UpdaterBuilder {
+    app.updater_builder()
+        .timeout(TIMEOUT)
+        .version_comparator(move |current, found| offers(&current, &found.version, previews))
+}
+
+/// The newest version to offer: the latest release or, if included, a preview that's newer.
+async fn find(app: &AppHandle, previews: bool) -> Result<Option<Update>, Error> {
+    let release = updater(app, previews).build()?.check().await;
+    if !previews {
+        return release;
+    }
+    let Some((version, info)) = newest(list(app).await?) else {
+        return release;
+    };
+    let release = match release {
+        // There may be previews before the first release.
+        Err(Error::ReleaseNotFound) => None,
+        release => release?,
+    };
+    if let Some(release) = &release
+        && Version::parse(&release.version).is_ok_and(|v| v >= version)
+    {
+        return Ok(Some(release.clone()));
+    }
+    let preview = updater(app, previews).endpoints(vec![info])?.build()?;
+    Ok(preview.check().await?.or(release))
+}
+
+/// GitHub's list of the latest releases, without drafts.
+async fn list(app: &AppHandle) -> Result<Vec<Release>, Error> {
+    let url = app
+        .config()
+        .plugins
+        .0
+        .get("previews")
+        .and_then(|previews| previews.get("list")?.as_str())
+        .and_then(|url| Url::parse(url).ok())
+        .ok_or(Error::EmptyEndpoints)?;
+    // The updater has chosen the encryption for all connections in the check before this one.
+    let client = reqwest::Client::builder()
+        .user_agent("mdvault")
+        .timeout(TIMEOUT)
+        .build()?;
+    let reply = client.get(url).send().await?.error_for_status()?;
+    Ok(reply.json().await?)
+}
+
 /// The updater only knows the key this copy was built with. If the release proves that there is
 /// a newer one, the same update has to be signed with that.
-fn expect_current_key(app: &AppHandle, update: Update) -> Reply<Option<Update>> {
+fn expect_current_key(app: &AppHandle, update: Update, previews: bool) -> Reply<Option<Update>> {
     let own = app
         .config()
         .plugins
@@ -116,7 +174,7 @@ fn expect_current_key(app: &AppHandle, update: Update) -> Reply<Option<Update>> 
         Some(links) => Vec::<Link>::deserialize(links).map_err(Failure::other)?,
         None => Vec::new(),
     };
-    app.updater_builder()
+    updater(app, previews)
         .pubkey(current_key(own, &links))
         .build()
         .and_then(|updater| updater.restore_update(update.raw_json))
@@ -162,8 +220,12 @@ mod tests {
     fn only_replaces_copies_in_an_applications_folder() {
         let inside = |p: &str| in_applications(Path::new(p));
         assert!(inside("/Applications/mdvault.app/Contents/MacOS/mdvault"));
-        assert!(inside("/Users/x/Applications/mdvault.app/Contents/MacOS/mdvault"));
-        assert!(!inside("/x/target/release/bundle/macos/mdvault.app/Contents/MacOS/mdvault"));
+        assert!(inside(
+            "/Users/x/Applications/mdvault.app/Contents/MacOS/mdvault"
+        ));
+        assert!(!inside(
+            "/x/target/release/bundle/macos/mdvault.app/Contents/MacOS/mdvault"
+        ));
         assert!(!inside("/x/target/release/mdvault"));
         assert!(!inside("/Applications/mdvault"));
     }

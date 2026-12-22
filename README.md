@@ -46,15 +46,10 @@ Exports, in the real app. Exports a difficult note in every format and checks th
 
     scripts/export-test.sh <new folder>
 
-Updates, tried against a server on this Mac. The test copy gets its own key, so the real one isn't used:
+Updates, in the real app. Builds a release and a preview with a test key, and tries to update them
+from servers on this Mac:
 
-    ui/node_modules/.bin/tauri signer generate --ci -p test -w <folder>/test.key
-    CARGO_TARGET_DIR=target/smoke ui/node_modules/.bin/tauri build --features smoke --config <config>
-    scripts/update-test.py src-tauri/target/smoke/release/bundle/macos/mdvault.app <folder>/test.key <new folder>
-
-where `<config>` is a JSON file with `"version": "0.1.9"` and, under `plugins.updater`, the endpoint
-`http://127.0.0.1:8765/latest.json`, `"dangerousInsecureTransportProtocol": true` and the contents of
-`test.key.pub` as `pubkey`.
+    scripts/update-test.py <new folder>
 
 Engine speed: `cargo run --release -p mdvault-bench -- <folder>`. iCloud: see
 `crates/storage/tests/icloud.rs`.
@@ -90,6 +85,11 @@ No draft is made if a test fails, the tag doesn't match the version, or the chan
 it. To try again after a fix, delete the draft if there is one, commit, and move the tag:
 
     git tag -f v0.2.0 && git push origin main && git push -f origin v0.2.0
+
+To release a preview first, do the same with a version such as `0.4.0-beta.1`, and its own part in
+`CHANGELOG.md`. The draft is marked as a pre-release: leave it that way when publishing. Only copies
+with Include Preview Versions turned on are offered it, or people who install its `.pkg`. The finished
+`0.4.0` is then offered to everyone, previews included. Updates never go back to a lower version.
 
 Never move the tag of a published version. If a published version is bad, turn it back into a draft,
 so nobody else gets it, and publish a higher number.

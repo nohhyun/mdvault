@@ -1,7 +1,24 @@
-//! The menu bar. App items send their id to the window, which runs the command of that name.
+//! The menu bar. App items send their id to the window, which runs the command of that name,
+//! except for the one setting, which is kept here.
 
-use tauri::menu::{Menu, MenuItemBuilder, SubmenuBuilder};
-use tauri::{AppHandle, Wry};
+use crate::state::AppState;
+use tauri::menu::{CheckMenuItemBuilder, Menu, MenuItemBuilder, SubmenuBuilder};
+use tauri::{AppHandle, Emitter, Manager, Wry};
+
+const PREVIEWS: &str = "include-previews";
+
+/// Runs what was chosen in the menu bar.
+pub fn chosen(app: &AppHandle, id: &str) {
+    if id != PREVIEWS {
+        let _ = app.emit("menu", id);
+        return;
+    }
+    // macOS has changed the check mark already.
+    let state = app.state::<AppState>();
+    if let Err(e) = state.set_previews(!state.previews()) {
+        eprintln!("the settings could not be saved: {e}");
+    }
+}
 
 pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let item = |id: &str, text: &str, keys: &str| {
@@ -12,9 +29,13 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             item.accelerator(keys).build(app)
         }
     };
+    let previews = CheckMenuItemBuilder::with_id(PREVIEWS, "Include Preview Versions")
+        .checked(app.state::<AppState>().previews())
+        .build(app)?;
     let app_menu = SubmenuBuilder::new(app, "mdvault")
         .about(None)
         .item(&item("check-updates", "Check for Updates…", "")?)
+        .item(&previews)
         .separator()
         .hide()
         .hide_others()

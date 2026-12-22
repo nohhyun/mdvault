@@ -4,6 +4,7 @@ mod commands;
 mod export;
 mod keys;
 mod menu;
+mod previews;
 mod print;
 mod protocol;
 mod state;
@@ -18,10 +19,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(update::Found::default())
-        .menu(menu::build)
-        .on_menu_event(|app, event| {
-            let _ = app.emit("menu", event.id().0.as_str());
-        })
+        .on_menu_event(|app, event| menu::chosen(app, event.id().as_ref()))
         .register_asynchronous_uri_scheme_protocol("vault", |context, request, responder| {
             let app = context.app_handle().clone();
             // Reading may wait for a download, which must not block the window.
@@ -37,6 +35,8 @@ fn main() {
             let state = AppState::new(data, std::env::args().any(|a| a == "--read-only"));
             let (width, height) = state.window();
             app.manage(state);
+            // Shows a setting, so the settings come first.
+            app.set_menu(menu::build(app.handle())?)?;
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("mdvault")
                 .inner_size(width, height)

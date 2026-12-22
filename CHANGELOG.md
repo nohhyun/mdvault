@@ -6,6 +6,7 @@ What's under a version here becomes its release notes, on GitHub and inside mdva
 
 - File > Export saves a note as a web page, a Word file that also opens in Google Docs, a PDF, or LaTeX. With LaTeX installed, it can also typeset the PDF.
 - Help > Release Notes shows what changed in each version.
+- Include Preview Versions, in the mdvault menu, makes Check for Updates… offer versions that aren't finished yet. It is off unless you turn it on.
 - File > Print… (⇧⌘P) prints a note like a page of a book, with page numbers. The print window can also save it as a PDF.
 
 ## 0.2.0

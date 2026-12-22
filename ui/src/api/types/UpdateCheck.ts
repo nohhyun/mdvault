@@ -3,6 +3,10 @@ import type { NewVersion } from "./NewVersion";
 
 export type UpdateCheck = { current: string, 
 /**
- * `null` if this is the latest version.
+ * Whether this copy is a preview.
+ */
+preview: boolean, 
+/**
+ * `null` if there is nothing newer to offer.
  */
 newer: NewVersion | null, };
