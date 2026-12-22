@@ -1,7 +1,15 @@
 # mdvault
 
-A small, offline Mac app for a folder of Markdown notes. Requirements and design are in
-`~/Documents/work/mdvault`.
+A small, offline Mac app for a folder of Markdown notes, built with Rust, Tauri and CodeMirror.
+
+- Notes open formatted. Edit shows the Markdown source.
+- `[[wiki links]]`, relative Markdown links, and backlinks.
+- Search across all notes, and a quick switcher.
+- Renaming or moving a note updates the links to it, and can be undone.
+- Notes stay plain files. If one changes on disk while you edit it, nothing is overwritten.
+- No network access, account or sync.
+
+Needs macOS 14 or later. This is an early version: keep a backup of your notes.
 
 ## Build
 
@@ -9,6 +17,7 @@ Needs Rust and Node. `cargo` may be in `~/.cargo/bin` without being on your PATH
 
     cd ui && npm install && cd ..
     ui/node_modules/.bin/tauri build        # target/release/bundle/macos/mdvault.app
+    scripts/make-pkg.sh                     # target/release/bundle/pkg/mdvault-<version>.pkg
 
 To try a vault without any risk to it, open it read-only:
 
