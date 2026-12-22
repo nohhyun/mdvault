@@ -35,6 +35,12 @@ These use the real app, built with the test hook:
     scripts/smoke.sh <vault> <new folder>       # drives the window on a copy of the vault
     scripts/measure.py <vault> <work folder>    # launch time and memory, read-only
 
+Printing, in the real app. Measures the PDF: margins, letters cut off at the edge, missing text, line
+and page breaks, spacing, hyphenation and page numbers. After changing the test itself, `--self-check`
+makes sure that it still notices when each of these is broken:
+
+    scripts/print-test.sh [--self-check] <new folder>
+
 Updates, tried against a server on this Mac. The test copy gets its own key, so the real one isn't used:
 
     ui/node_modules/.bin/tauri signer generate --ci -p test -w <folder>/test.key
@@ -69,7 +75,7 @@ To release a version:
 
        git tag v0.2.0 && git push origin main v0.2.0
 
-3. Run the checks that need a real Mac: `scripts/smoke.sh`, `scripts/measure.py`, and the iCloud test
+3. Run the checks that need a real Mac: `scripts/smoke.sh`, `scripts/print-test.sh`, `scripts/measure.py`, and the iCloud test
    if `crates/storage` changed.
 4. Install the `.pkg` from the draft on the Releases page, and try it.
 5. Publish the draft. From then on, Check for Updates… offers it.
