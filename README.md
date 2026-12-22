@@ -38,3 +38,7 @@ Engine speed: `cargo run --release -p mdvault-bench -- <folder>`. iCloud: see
 `crates/storage/tests/icloud.rs`.
 
 `ui` runs in a browser with sample notes: `cd ui && npm run dev`.
+
+## License
+
+[MIT](LICENSE)
