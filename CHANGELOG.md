@@ -2,7 +2,7 @@
 
 What's under a version here becomes its release notes, on GitHub and inside mdvault.
 
-## 0.3.0
+## 0.3.0-beta.1
 
 - File > Export saves a note as a web page, a Word file that also opens in Google Docs, a PDF, or LaTeX. With LaTeX installed, it can also typeset the PDF.
 - Help > Release Notes shows what changed in each version.
