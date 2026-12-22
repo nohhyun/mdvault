@@ -39,6 +39,16 @@ Engine speed: `cargo run --release -p mdvault-bench -- <folder>`. iCloud: see
 
 `ui` runs in a browser with sample notes: `cd ui && npm run dev`.
 
+## Releases
+
+GitHub runs the checks above and builds the installer on every push (`.github/workflows/build.yml`).
+To publish a version, set it in `src-tauri/tauri.conf.json`, commit, and push a matching tag:
+
+    git tag v0.2.0 && git push origin main v0.2.0
+
+The installer isn't signed by Apple, so macOS blocks it at first. Allow it in System Settings >
+Privacy & Security.
+
 ## License
 
 [MIT](LICENSE)
