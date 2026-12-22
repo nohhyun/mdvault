@@ -1,0 +1,81 @@
+import { beforeEach, expect, it, vi } from "vitest";
+import type { Host } from "../src/api";
+import { connectFake, FakeVault } from "../src/api/fake";
+import { Documents } from "../src/documents";
+import { checkForUpdates } from "../src/features/updates";
+
+let vault: FakeVault;
+let documents: Documents;
+let host: Host;
+const newer = { version: "0.3.0", notes: "- Faster\n- Smaller", installable: true };
+
+beforeEach(() => {
+  document.body.innerHTML = "";
+  HTMLDialogElement.prototype.showModal ??= function () {};
+  vault = new FakeVault({ "a.md": "a" });
+  documents = new Documents(vault);
+  host = { ...connectFake(vault), checkUpdate: async () => ({ current: "0.2.0", newer }) };
+});
+
+const says = () => document.querySelector(".notices")?.lastElementChild?.textContent ?? "";
+async function choose(label: string) {
+  await vi.waitFor(() => expect(document.querySelector("dialog")).not.toBeNull());
+  [...document.querySelectorAll<HTMLElement>("dialog button")].find((b) => b.textContent === label)!.click();
+}
+
+it("says so when there is nothing newer, or GitHub can't be reached", async () => {
+  await checkForUpdates(connectFake(vault), documents);
+  expect(says()).toContain("0.0.0 is the latest");
+  await checkForUpdates({ ...host, checkUpdate: () => Promise.reject({ code: "other", message: "offline" }) }, documents);
+  expect(says()).toContain("offline");
+  expect(vault.calls).toEqual([]);
+});
+
+it("does nothing without a yes", async () => {
+  const done = checkForUpdates(host, documents);
+  await vi.waitFor(() => expect(document.querySelector("dialog")!.textContent).toContain("- Smaller"));
+  await choose("Not Now");
+  await done;
+  expect(vault.calls).toEqual([]);
+});
+
+it("saves notes before downloading, before installing and before restarting", async () => {
+  const doc = await documents.open("a.md");
+  doc.edited(() => "b");
+  host.downloadUpdate = async () => (vault.calls.push("download"), doc.edited(() => "c"));
+  host.installUpdate = async () => (vault.calls.push("install"), doc.edited(() => "d"));
+  const done = checkForUpdates(host, documents);
+  await choose("Install and Restart");
+  await done;
+  expect(vault.calls).toEqual(["save a.md", "download", "save a.md", "install", "save a.md", "restart"]);
+  expect(vault.files.get("a.md")).toBe("d");
+});
+
+it("stops while a note can't be saved", async () => {
+  const doc = await documents.open("a.md");
+  vault.failSaves = true;
+  doc.edited(() => "b");
+  const done = checkForUpdates(host, documents);
+  await choose("Install and Restart");
+  await done;
+  expect(says()).toContain("a.md");
+  expect(vault.calls).not.toContain("download update");
+  expect(vault.calls).not.toContain("restart");
+});
+
+it("does not restart if installing failed", async () => {
+  host.installUpdate = () => Promise.reject({ code: "other", message: "declined" });
+  const done = checkForUpdates(host, documents);
+  await choose("Install and Restart");
+  await done;
+  expect(says()).toContain("declined");
+  expect(vault.calls).toEqual(["download update"]);
+});
+
+it("points to the downloads when this copy can't replace itself", async () => {
+  host.checkUpdate = async () => ({ current: "0.2.0", newer: { ...newer, installable: false } });
+  const done = checkForUpdates(host);
+  await choose("Open Download Page");
+  await done;
+  expect(vault.calls).toEqual(["open downloads"]);
+});

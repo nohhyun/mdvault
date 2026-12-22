@@ -15,7 +15,7 @@ export class FakeVault implements Api {
   constructor(files: Record<string, string>, info: Partial<VaultInfo> = {}) {
     for (const [path, text] of Object.entries(files)) this.files.set(path, text);
     this.info = {
-      id: 1, name: "sample", root: "/sample", readOnly: false, ready: true, interrupted: null,
+      id: 1, name: "sample", root: "/sample", readOnly: false, ready: true, interrupted: null, renameProblem: null,
       session: { tabs: [], active: null }, ...info,
     };
   }
@@ -104,6 +104,9 @@ export class FakeVault implements Api {
     return this.applyRename();
   }
   finishRename = () => this.applyRename();
+  async forgetRename() {
+    this.calls.push("forget rename");
+  }
   async render(_path: string, text: string) {
     const safe = text.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
     let line = 1;
@@ -157,6 +160,11 @@ export function connectFake(vault: FakeVault): Host {
     startup: async () => vault.info,
     chooseVault: async () => vault.info,
     quit: async () => void vault.calls.push("quit"),
+    checkUpdate: async () => ({ current: "0.0.0", newer: null }),
+    downloadUpdate: async () => void vault.calls.push("download update"),
+    installUpdate: async () => void vault.calls.push("install update"),
+    restart: async () => void vault.calls.push("restart"),
+    openDownloads: async () => void vault.calls.push("open downloads"),
     onMenu: () => {},
     onFailure: () => {},
     vault: () => vault,

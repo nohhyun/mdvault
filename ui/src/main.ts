@@ -7,6 +7,7 @@ import { rename } from "./features/rename";
 import { search } from "./features/search";
 import { switcher } from "./features/switcher";
 import { tree } from "./features/tree";
+import { checkForUpdates, updates } from "./features/updates";
 import { type Feature, type ViewerFactory, Workbench } from "./workbench";
 
 // The one place that knows which features and viewers exist.
@@ -43,7 +44,7 @@ async function open(host: Host, info: VaultInfo): Promise<void> {
   });
   if (!info.ready) count.textContent = "Indexing…";
   document.title = info.name;
-  await workbench.start({ api, documents, workbench }, features);
+  await workbench.start({ api, documents, workbench }, [...features, updates(host)]);
   // Measured by scripts/measure.py.
   performance.mark("usable");
 }
@@ -72,6 +73,7 @@ async function start(): Promise<void> {
     if (workbench) void workbench.run(id);
     else if (id === "quit") void host.quit();
     else if (id === "open-vault") void choose(host);
+    else if (id === "check-updates") void checkForUpdates(host);
   });
   host.onFailure((message) => workbench?.notice(message, { bad: true }));
   const info = await host.startup();

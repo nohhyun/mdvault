@@ -4,6 +4,7 @@ import { debounce, Emitter, h } from "../dom";
 import { ask, contextMenu, type MenuItem, notice, type Question } from "./dialogs";
 
 export type { MenuItem, Question };
+export { ask, notice };
 
 /** A place in a file. */
 export type Location = { line: number } | { heading: string } | { page: number };

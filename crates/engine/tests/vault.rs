@@ -268,7 +268,11 @@ fn interrupted_renames_can_be_finished_or_undone() {
             let journal = Arc::new(MemoryJournal::default());
             journal.store(record.as_bytes()).unwrap();
             let t = open(disk, journal);
-            assert!(t.vault.interrupted_rename().is_some());
+            assert!(t.vault.interrupted_rename().unwrap().is_some());
+            assert!(matches!(
+                t.vault.plan_rename(&p("c.md"), &p("d.md")),
+                Err(Error::UnfinishedRename)
+            ));
             let expected = if finish {
                 t.vault.finish_rename().unwrap();
                 finished.clone()
@@ -280,8 +284,35 @@ fn interrupted_renames_can_be_finished_or_undone() {
                     .collect()
             };
             assert_eq!(t.disk.files(), expected, "step {step}, finish {finish}");
-            assert!(t.vault.interrupted_rename().is_none());
+            assert!(t.vault.interrupted_rename().unwrap().is_none());
         }
+    }
+}
+
+#[test]
+fn rename_records_of_other_versions() {
+    let files = [("a.md", ""), ("b.md", "[[a]]")];
+    // As written by version 0.1, without a format.
+    let old = r#"{"from":"a.md","to":"c.md","done":false,"notes":[{"path":"b.md","before":"[[a]]","after":"[[c]]"}]}"#;
+    let journal = Arc::new(MemoryJournal::default());
+    journal.store(old.as_bytes()).unwrap();
+    let t = open(MemoryStorage::new(files), journal);
+    t.vault.forget_rename().unwrap();
+    assert!(t.vault.interrupted_rename().unwrap().is_some());
+    t.vault.finish_rename().unwrap();
+    assert_eq!(t.text("b.md"), "[[c]]");
+
+    // Neither lost nor replaced until it's given up.
+    for unreadable in [r#"{"format":2,"what":"else"}"#, "damaged"] {
+        let journal = Arc::new(MemoryJournal::default());
+        journal.store(unreadable.as_bytes()).unwrap();
+        let t = open(MemoryStorage::new(files), journal);
+        assert!(matches!(t.vault.interrupted_rename(), Err(Error::Journal(_))));
+        assert!(t.vault.plan_rename(&p("a.md"), &p("c.md")).is_err());
+        assert_eq!(t.journal.load().unwrap().unwrap(), unreadable.as_bytes());
+        t.vault.forget_rename().unwrap();
+        t.rename("a.md", "c.md");
+        assert_eq!(t.text("b.md"), "[[c]]");
     }
 }
 

@@ -1,5 +1,5 @@
 use crate::index::{Index, Note};
-use crate::refactor::{self, Journal, JournalNote, Plan, moved};
+use crate::refactor::{self, JOURNAL_FORMAT, Journal, JournalNote, Plan, moved};
 use crate::resolve::{WrittenAs, join};
 use crate::{
     Error, Interrupted, Kind, LinkKind, LinkSuggestion, NoteMatches, NoteText, RenamePreview,
@@ -480,6 +480,7 @@ impl Vault {
     /// Save open notes first, or their unsaved links won't be seen.
     pub fn plan_rename(&self, from: &RelPath, to: &RelPath) -> Result<RenamePreview> {
         self.check_ready()?;
+        self.check_no_open_rename()?;
         let index = self.index();
         if !index.files.contains_key(from) {
             return Err(StorageError::NotFound(from.clone()).into());
@@ -513,6 +514,7 @@ impl Vault {
             _ => return Err(Error::StalePlan),
         };
         let _writing = lock(&self.writing);
+        self.check_no_open_rename()?;
         let mut skipped = Vec::new();
         let mut notes = Vec::new();
         for edit in &plan.notes {
@@ -529,6 +531,7 @@ impl Vault {
             }
         }
         let journal = Journal {
+            format: JOURNAL_FORMAT,
             from: plan.from.to_string(),
             to: plan.to.to_string(),
             done: false,
@@ -560,12 +563,32 @@ impl Vault {
     }
 
     /// A rename that didn't get to finish, if there is one.
-    pub fn interrupted_rename(&self) -> Option<Interrupted> {
-        let journal = self.stored().ok()??;
-        (!journal.done).then_some(Interrupted {
-            from: journal.from,
-            to: journal.to,
-        })
+    /// Fails if the record can't be read, in which case there may have been one.
+    pub fn interrupted_rename(&self) -> Result<Option<Interrupted>> {
+        let journal = self.stored()?.filter(|j| !j.done);
+        Ok(journal.map(|j| Interrupted {
+            from: j.from,
+            to: j.to,
+        }))
+    }
+
+    /// The record is needed until the rename is finished or undone, so nothing may replace it.
+    pub fn check_no_open_rename(&self) -> Result<()> {
+        match self.interrupted_rename()? {
+            Some(_) => Err(Error::UnfinishedRename),
+            None => Ok(()),
+        }
+    }
+
+    /// Gives up a record that can't be read. One that can is kept.
+    pub fn forget_rename(&self) -> Result<()> {
+        let _writing = lock(&self.writing);
+        if self.stored().is_ok() {
+            return Ok(());
+        }
+        self.journal
+            .clear()
+            .map_err(|e| Error::Journal(e.to_string()))
     }
 
     pub fn finish_rename(&self) -> Result<RenameResult> {
@@ -655,7 +678,7 @@ impl Vault {
             .load()
             .map_err(|e| Error::Journal(e.to_string()))?;
         record
-            .map(|r| serde_json::from_slice(&r).map_err(|e| Error::Journal(e.to_string())))
+            .map(|r| Journal::parse(&r).map_err(Error::Journal))
             .transpose()
     }
 }

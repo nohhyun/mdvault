@@ -1,4 +1,4 @@
-import type { RenameResult } from "../../api";
+import { describe, type RenameResult } from "../../api";
 import { baseName, type Feature, title } from "../../workbench";
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -71,7 +71,19 @@ export const rename: Feature = ({ api, documents, workbench }) => {
     },
   });
 
-  const { interrupted } = api.info;
+  const { interrupted, renameProblem } = api.info;
+  if (renameProblem) {
+    void workbench.ask({
+      title: "The last rename may be unfinished",
+      body: [
+        `${renameProblem[0]!.toUpperCase()}${renameProblem.slice(1)}.`,
+        "If you went back to an older mdvault, open the newer one again to finish or undo the rename.",
+        "Until then nothing can be renamed. If you forget the record, that rename can't be undone, and links to the renamed file may be broken.",
+      ],
+      buttons: [{ id: "forget", label: "Forget It", danger: true }, { id: "keep", label: "Keep It", primary: true }],
+    }).then((answer) => (answer?.button === "forget" ? api.forgetRename() : undefined))
+      .catch((e) => workbench.notice(describe(e), { bad: true }));
+  }
   if (interrupted) {
     void workbench.ask({
       title: "A rename was interrupted",

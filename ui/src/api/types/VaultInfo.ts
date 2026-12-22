@@ -6,4 +6,8 @@ export type VaultInfo = { id: number, name: string, root: string, readOnly: bool
 /**
  * Search, backlinks and rename are available already.
  */
-ready: boolean, session: Session, interrupted: Interrupted | null, };
+ready: boolean, session: Session, interrupted: Interrupted | null, 
+/**
+ * Why the record of the last rename can't be read, if it can't.
+ */
+renameProblem: string | null, };

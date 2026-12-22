@@ -1,5 +1,6 @@
 # Tests every push and pull request, and builds the installer.
-# Pushing a tag such as v0.2.0 also publishes it as a release.
+# Pushing a tag such as v0.2.0 also makes a draft release, which only the owner sees until
+# it is published by hand.
 name: Build
 
 on:
@@ -79,32 +80,57 @@ jobs:
             ~/.cargo/registry
             target
           key: installer-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
-      - name: The tag matches the app's version
+      - name: The tag matches the app's version, and the changelog has it
         if: github.ref_type == 'tag'
-        run: test "$GITHUB_REF_NAME" = "v$(jq -r .version src-tauri/tauri.conf.json)"
+        run: |
+          version=$(jq -r .version src-tauri/tauri.conf.json)
+          test "$GITHUB_REF_NAME" = "v$version"
+          python3 scripts/release.py notes "$version"
       - run: npm ci
         working-directory: ui
       # The cache may hold an installer of an earlier version.
       - run: rm -rf target/release/bundle
       - run: ui/node_modules/.bin/tauri build -- --locked
       - run: scripts/make-pkg.sh
+      - name: Pack the app for the updater
+        run: tar czf target/release/bundle/pkg/mdvault.app.tar.gz -C target/release/bundle/macos mdvault.app
+        env:
+          COPYFILE_DISABLE: 1
       - uses: actions/upload-artifact@v7
         with:
           name: installer
-          path: target/release/bundle/pkg/*.pkg
+          path: target/release/bundle/pkg/*
           if-no-files-found: error
 
   release:
     if: github.ref_type == 'tag'
     needs: [window, core, installer]
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
+    # Holds the signing key. GitHub only lets builds of v* tags use it.
+    environment: release
     permissions:
       contents: write
       actions: read
     env:
       GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
     steps:
-      - run: gh run download "$GITHUB_RUN_ID" --name installer
-      - run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes *.pkg
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: npm ci --ignore-scripts
+        working-directory: ui
+      - run: gh run download "$GITHUB_RUN_ID" --name installer --dir files
+      - name: Sign the update
+        run: ui/node_modules/.bin/tauri signer sign --app-version "${GITHUB_REF_NAME#v}" files/mdvault.app.tar.gz
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - name: Make the draft
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          python3 scripts/release.py notes "$version" > notes.md
+          python3 scripts/release.py manifest "$version" files/mdvault.app.tar.gz files/latest.json
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "mdvault $version" --notes-file notes.md \
+            files/*.pkg files/mdvault.app.tar.gz files/latest.json

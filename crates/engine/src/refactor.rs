@@ -88,9 +88,36 @@ pub fn plan(index: &Index, from: &RelPath, to: &RelPath) -> Plan {
     }
 }
 
+/// Raise this when an older mdvault could no longer finish or undo a rename correctly.
+pub const JOURNAL_FORMAT: u32 = 1;
+
+/// Version 0.1 didn't write the number.
+fn first_format() -> u32 {
+    1
+}
+
+impl Journal {
+    pub fn parse(record: &[u8]) -> Result<Self, String> {
+        #[derive(Deserialize)]
+        struct Header {
+            #[serde(default = "first_format")]
+            format: u32,
+        }
+        // On its own first: the rest may look different in another format.
+        let header: Header = serde_json::from_slice(record).map_err(|e| e.to_string())?;
+        if header.format > JOURNAL_FORMAT {
+            return Err("it was written by a newer version of mdvault".into());
+        }
+        serde_json::from_slice(record).map_err(|e| e.to_string())
+    }
+}
+
 /// Everything needed to finish or undo a rename, even after a crash.
 #[derive(Serialize, Deserialize)]
 pub struct Journal {
+    /// See `JOURNAL_FORMAT`.
+    #[serde(default = "first_format")]
+    pub format: u32,
     pub from: String,
     pub to: String,
     pub done: bool,

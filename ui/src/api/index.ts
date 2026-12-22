@@ -10,12 +10,13 @@ import type { SearchResult } from "./types/SearchResult";
 import type { Session } from "./types/Session";
 import type { TextFormat } from "./types/TextFormat";
 import type { TreeEntry } from "./types/TreeEntry";
+import type { UpdateCheck } from "./types/UpdateCheck";
 import type { VaultEvent } from "./types/VaultEvent";
 import type { VaultInfo } from "./types/VaultInfo";
 
 export type {
   Failure, LinkKind, LinkSuggestion, NoteMatches, NoteText, RenamePreview, RenameResult, SaveResult,
-  SearchResult, Session, TextFormat, TreeEntry, VaultEvent, VaultInfo,
+  SearchResult, Session, TextFormat, TreeEntry, UpdateCheck, VaultEvent, VaultInfo,
 };
 export type { FailureCode } from "./types/FailureCode";
 export type { Kind } from "./types/Kind";
@@ -31,6 +32,15 @@ export interface Host {
   onMenu(handler: (id: string) => void): void;
   onFailure(handler: (message: string) => void): void;
   vault(info: VaultInfo): Api;
+  /** Asks GitHub. The only things that use the network are these first two. */
+  checkUpdate(): Promise<UpdateCheck>;
+  downloadUpdate(): Promise<void>;
+  /** Replaces the app on disk. It keeps running until `restart`. */
+  installUpdate(): Promise<void>;
+  /** Leaves without asking, like `quit`. */
+  restart(): Promise<void>;
+  /** Shows the releases in the browser. */
+  openDownloads(): Promise<void>;
 }
 
 /** Everything the core can do with one vault. Failures are thrown as `Failure`. */
@@ -48,6 +58,8 @@ export interface Api {
   applyRename(plan: number): Promise<RenameResult>;
   undoRename(): Promise<RenameResult>;
   finishRename(): Promise<RenameResult>;
+  /** Gives up a record of a rename that can't be read. */
+  forgetRename(): Promise<void>;
   render(path: string, text: string): Promise<string>;
   /** `null` if a newer search has started. */
   search(query: string): Promise<SearchResult | null>;

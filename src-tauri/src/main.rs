@@ -4,6 +4,7 @@ mod commands;
 mod menu;
 mod protocol;
 mod state;
+mod update;
 
 use state::AppState;
 use std::path::PathBuf;
@@ -12,6 +13,8 @@ use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(update::Found::default())
         .menu(menu::build)
         .on_menu_event(|app, event| {
             let _ = app.emit("menu", event.id().0.as_str());
@@ -73,6 +76,7 @@ fn main() {
             commands::apply_rename,
             commands::undo_rename,
             commands::finish_rename,
+            commands::forget_rename,
             commands::render,
             commands::search,
             commands::quick_open,
@@ -83,6 +87,10 @@ fn main() {
             commands::open_external,
             commands::open_file,
             commands::reveal,
+            update::check_update,
+            update::download_update,
+            update::install_update,
+            update::restart,
         ])
         .build(tauri::generate_context!())
         .expect("the app could not start");

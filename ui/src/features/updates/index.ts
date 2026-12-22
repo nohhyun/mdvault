@@ -1,0 +1,60 @@
+import { describe, type Host } from "../../api";
+import type { Documents } from "../../documents";
+import { ask, type Feature, notice } from "../../workbench";
+
+let running = false;
+
+/** Asks GitHub for a newer version and installs it. Only ever runs when the user chooses it. */
+export async function checkForUpdates(host: Host, documents?: Documents): Promise<void> {
+  if (running) return;
+  running = true;
+  try {
+    await update(host, documents);
+  } catch (e) {
+    notice(`Not updated. ${describe(e)}`, { bad: true });
+  } finally {
+    running = false;
+  }
+}
+
+async function update(host: Host, documents?: Documents): Promise<void> {
+  /** Installing restarts the app, so every note has to be on disk. */
+  const allSaved = async (otherwise: string) => {
+    const unsaved = (await documents?.flush()) ?? [];
+    if (unsaved.length > 0) notice(`${otherwise} These notes aren't saved: ${unsaved.map((d) => d.path).join(", ")}`, { bad: true });
+    return unsaved.length === 0;
+  };
+
+  notice("Checking for updates…");
+  const { current, newer } = await host.checkUpdate();
+  if (!newer) return notice(`mdvault ${current} is the latest version.`);
+
+  const body = [`You have ${current}.`, ...newer.notes.split("\n").filter((line) => line.trim())];
+  const later = { id: "later", label: "Not Now" };
+  if (!newer.installable) {
+    const answer = await ask({
+      title: `mdvault ${newer.version} is available`,
+      body: [...body, "This copy can't update itself, because it isn't in your Applications folder."],
+      buttons: [later, { id: "page", label: "Open Download Page", primary: true }],
+    });
+    if (answer?.button === "page") await host.openDownloads();
+    return;
+  }
+  const answer = await ask({
+    title: `mdvault ${newer.version} is available`,
+    body: [...body, "mdvault saves your notes and restarts. macOS may ask for your password."],
+    buttons: [later, { id: "install", label: "Install and Restart", primary: true }],
+  });
+  if (answer?.button !== "install") return;
+  if (!(await allSaved("Not updated."))) return;
+  notice(`Downloading mdvault ${newer.version}…`);
+  await host.downloadUpdate();
+  // Notes may have been edited during the download, and again while installing.
+  if (!(await allSaved("Not updated."))) return;
+  await host.installUpdate();
+  if (await allSaved(`mdvault ${newer.version} is installed and will be used the next time you open it.`)) await host.restart();
+}
+
+export const updates = (host: Host): Feature => ({ documents, workbench }) => {
+  workbench.command("check-updates", { run: () => checkForUpdates(host, documents) });
+};

@@ -7,7 +7,7 @@ A small, offline Mac app for a folder of Markdown notes, built with Rust, Tauri 
 - Search across all notes, and a quick switcher.
 - Renaming or moving a note updates the links to it, and can be undone.
 - Notes stay plain files. If one changes on disk while you edit it, nothing is overwritten.
-- No network access, account or sync.
+- Offline, with no account or sync. mdvault goes online only when you choose Check for Updates….
 
 Needs macOS 14 or later. This is an early version: keep a backup of your notes.
 
@@ -34,6 +34,16 @@ These use the real app, built with the test hook:
     scripts/smoke.sh <vault> <new folder>       # drives the window on a copy of the vault
     scripts/measure.py <vault> <work folder>    # launch time and memory, read-only
 
+Updates, tried against a server on this Mac. The test copy gets its own key, so the real one isn't used:
+
+    ui/node_modules/.bin/tauri signer generate --ci -p test -w <folder>/test.key
+    CARGO_TARGET_DIR=target/smoke ui/node_modules/.bin/tauri build --features smoke --config <config>
+    scripts/update-test.py src-tauri/target/smoke/release/bundle/macos/mdvault.app <folder>/test.key <new folder>
+
+where `<config>` is a JSON file with `"version": "0.1.9"` and, under `plugins.updater`, the endpoint
+`http://127.0.0.1:8765/latest.json`, `"dangerousInsecureTransportProtocol": true` and the contents of
+`test.key.pub` as `pubkey`.
+
 Engine speed: `cargo run --release -p mdvault-bench -- <folder>`. iCloud: see
 `crates/storage/tests/icloud.rs`.
 
@@ -41,32 +51,40 @@ Engine speed: `cargo run --release -p mdvault-bench -- <folder>`. iCloud: see
 
 ## Releases
 
-**Only pushing a tag that starts with `v` publishes a new version.** Everything else is just tested
-(`.github/workflows/build.yml`):
+**A new version is out once its draft release is published on GitHub, and not before.** Pushing a tag
+that starts with `v` makes that draft. Everything else is just tested (`.github/workflows/build.yml`):
 
-| What happens | Tests | Builds the installer | Publishes a release |
+| What happens | Tests | Builds the installer | Makes a draft release |
 |---|---|---|---|
 | Push to `main`, or merge a pull request | yes | yes, as a download on the run's page | no |
 | Open or update a pull request | yes | yes, as a download on the run's page | no |
-| Change the version number without a tag | yes | yes, as a download on the run's page | no |
-| Push a tag such as `v0.2.0` | yes | yes | **yes, if everything passes** |
+| Push a tag such as `v0.2.0` | yes | yes | yes, if everything passes |
 | Push to another branch without a pull request | no | no | no |
 
-To publish a version:
+To release a version:
 
-1. Set `"version"` in `src-tauri/tauri.conf.json`, such as `0.2.0`, and commit it.
+1. Set `"version"` in `src-tauri/tauri.conf.json`, and say what changed in `CHANGELOG.md`. Commit both.
 2. Tag that commit with the same number and push both:
 
        git tag v0.2.0 && git push origin main v0.2.0
 
-The release then appears on the Releases page, with the installer and a list of changes.
+3. Run the checks that need a real Mac: `scripts/smoke.sh`, `scripts/measure.py`, and the iCloud test
+   if `crates/storage` changed.
+4. Install the `.pkg` from the draft on the Releases page, and try it.
+5. Publish the draft. From then on, Check for Updates… offers it.
 
-Nothing is published if a test fails or the tag doesn't match the version in the file. To try again
-after a fix, commit it and move the tag:
+No draft is made if a test fails, the tag doesn't match the version, or the changelog doesn't mention
+it. To try again after a fix, delete the draft if there is one, commit, and move the tag:
 
     git tag -f v0.2.0 && git push origin main && git push -f origin v0.2.0
 
-Only move a tag that has no release yet. After that, use a new version number.
+Never move the tag of a published version. If a published version is bad, turn it back into a draft,
+so nobody else gets it, and publish a higher number.
+
+If GitHub has no free Mac, jobs are cancelled after 15 minutes: `gh run rerun <id> --failed`.
+
+Updates are signed. The key is in the repository's `release` environment, which only builds of `v*`
+tags can use. Without that key, installed copies refuse every update.
 
 The installer isn't signed by Apple, so macOS blocks it at first. Allow it in System Settings >
 Privacy & Security.

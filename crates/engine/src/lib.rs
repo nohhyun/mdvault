@@ -27,6 +27,10 @@ pub enum Error {
     NothingToUndo,
     #[error("{0} is not a text file in UTF-8")]
     NotText(String),
-    #[error("rename journal: {0}")]
+    #[error("the record of the last rename can't be used: {0}")]
     Journal(String),
+    #[error(
+        "The last rename was interrupted. Undo it with File > Undo Last Rename, or reopen mdvault to finish it."
+    )]
+    UnfinishedRename,
 }

@@ -32,7 +32,7 @@ pub struct Failure {
 }
 
 impl Failure {
-    fn other(message: impl ToString) -> Self {
+    pub fn other(message: impl ToString) -> Self {
         Self {
             code: FailureCode::Other,
             message: message.to_string(),
@@ -62,7 +62,7 @@ impl From<StorageError> for Failure {
     }
 }
 
-type Reply<T> = std::result::Result<T, Failure>;
+pub type Reply<T> = std::result::Result<T, Failure>;
 
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -76,6 +76,8 @@ pub struct VaultInfo {
     pub ready: bool,
     pub session: Session,
     pub interrupted: Option<Interrupted>,
+    /// Why the record of the last rename can't be read, if it can't.
+    pub rename_problem: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -137,6 +139,11 @@ fn open(app: &AppHandle, state: &AppState, root: &Path) -> Reply<VaultInfo> {
             open
         }
     };
+    let (interrupted, rename_problem) = match open.vault.interrupted_rename() {
+        _ if state.read_only => (None, None),
+        Ok(interrupted) => (interrupted, None),
+        Err(e) => (None, Some(e.to_string())),
+    };
     Ok(VaultInfo {
         id: open.id,
         name: open
@@ -149,11 +156,8 @@ fn open(app: &AppHandle, state: &AppState, root: &Path) -> Reply<VaultInfo> {
         read_only: state.read_only,
         ready: open.vault.is_ready(),
         session: state.session(&open.root),
-        interrupted: if state.read_only {
-            None
-        } else {
-            open.vault.interrupted_rename()
-        },
+        interrupted,
+        rename_problem,
     })
 }
 
@@ -195,15 +199,19 @@ pub fn save_session(state: State<AppState>, vault_id: u32, session: Session) -> 
         .map_err(Failure::other)
 }
 
-/// The window calls this once everything is saved.
-#[tauri::command]
-pub fn quit(app: AppHandle, state: State<AppState>) {
+pub fn remember_window(app: &AppHandle, state: &AppState) {
     if let Some(window) = app.get_webview_window("main")
         && let (Ok(size), Ok(scale)) = (window.inner_size(), window.scale_factor())
     {
         let size = size.to_logical::<f64>(scale);
         let _ = state.set_window((size.width, size.height));
     }
+}
+
+/// The window calls this once everything is saved.
+#[tauri::command]
+pub fn quit(app: AppHandle, state: State<AppState>) {
+    remember_window(&app, &state);
     app.exit(0);
 }
 
@@ -279,6 +287,11 @@ pub fn undo_rename(state: State<AppState>, vault_id: u32) -> Reply<RenameResult>
 #[tauri::command(async)]
 pub fn finish_rename(state: State<AppState>, vault_id: u32) -> Reply<RenameResult> {
     Ok(vault(&state, vault_id)?.vault.finish_rename()?)
+}
+
+#[tauri::command(async)]
+pub fn forget_rename(state: State<AppState>, vault_id: u32) -> Reply<()> {
+    Ok(vault(&state, vault_id)?.vault.forget_rename()?)
 }
 
 #[tauri::command(async)]

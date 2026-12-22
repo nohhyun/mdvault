@@ -14,6 +14,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     };
     let app_menu = SubmenuBuilder::new(app, "mdvault")
         .about(None)
+        .item(&item("check-updates", "Check for Updates…", "")?)
         .separator()
         .hide()
         .hide_others()

@@ -74,6 +74,13 @@ impl AppState {
         lock(&self.open).values().next().map(|v| v.root.clone())
     }
 
+    /// Fails if an open vault has a rename to finish or undo first.
+    pub fn check_no_open_rename(&self) -> mdvault_engine::Result<()> {
+        let open: Vec<_> = lock(&self.open).values().cloned().collect();
+        open.iter()
+            .try_for_each(|open| open.vault.check_no_open_rename())
+    }
+
     pub fn new_id(&self) -> u32 {
         self.next_id.fetch_add(1, Ordering::Relaxed)
     }
