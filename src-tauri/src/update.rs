@@ -54,7 +54,10 @@ fn describe(e: Error) -> Failure {
         Error::ReleaseNotFound => "GitHub has no update information right now.".into(),
         Error::Reqwest(_) | Error::Network(_) => format!("GitHub couldn't be reached. ({e})"),
         Error::Minisign(_) | Error::Base64(_) | Error::SignatureUtf8(_) => {
-            format!("The download isn't signed by mdvault, so it was thrown away. ({e})")
+            format!(
+                "The download's signature isn't one this copy accepts, so it was thrown away. \
+                 The release notes on GitHub say if this version has to be installed by hand. ({e})"
+            )
         }
         e => e.to_string(),
     })

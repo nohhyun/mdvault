@@ -84,7 +84,8 @@ so nobody else gets it, and publish a higher number.
 If GitHub has no free Mac, jobs are cancelled after 15 minutes: `gh run rerun <id> --failed`.
 
 Updates are signed. The key is in the repository's `release` environment, which only builds of `v*`
-tags can use. Without that key, installed copies refuse every update.
+tags can use. Installed copies refuse updates signed with any other key, so changing it takes one
+release in between, signed with the old key: see `scripts/release.py`.
 
 The installer isn't signed by Apple, so macOS blocks it at first. Allow it in System Settings >
 Privacy & Security.

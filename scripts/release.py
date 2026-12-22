@@ -3,7 +3,11 @@
   release.py notes <version>                          prints its part of CHANGELOG.md
   release.py manifest <version> <archive> <output>    writes the latest.json the updater reads
 
-The manifest needs <archive>.sig, made by `tauri signer sign`."""
+The manifest needs <archive>.sig, made by `tauri signer sign`.
+
+It has to be signed with the key that the app expects. While changing to a new key, one release
+is signed with the old key instead: put the old public key in scripts/previous-key.pub for that
+release, and delete the file after it."""
 import base64, json, os, re, sys
 
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -21,8 +25,12 @@ def key_id(encoded):
 
 def manifest(version, archive, output):
     signature = open(f"{archive}.sig").read().strip()
-    config = json.load(open(f"{root}/src-tauri/tauri.conf.json"))
-    if key_id(signature) != key_id(config["plugins"]["updater"]["pubkey"]):
+    expected = json.load(open(f"{root}/src-tauri/tauri.conf.json"))["plugins"]["updater"]["pubkey"]
+    previous = f"{root}/scripts/previous-key.pub"
+    if os.path.exists(previous):
+        expected = open(previous).read().strip()
+        print("signed with the previous key, so that installed apps accept this release")
+    if key_id(signature) != key_id(expected):
         sys.exit("signed with a different key than the app expects: installed apps would refuse it")
     url = f"https://github.com/nohhyun/mdvault/releases/download/v{version}/{os.path.basename(archive)}"
     json.dump({"version": version, "notes": notes(version),

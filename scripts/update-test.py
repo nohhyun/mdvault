@@ -35,7 +35,7 @@ subprocess.run(["codesign", "--force", "--deep", "-s", "-", new], check=True, ca
 archive = f"{work}/mdvault.app.tar.gz"
 subprocess.run(["tar", "czf", archive, "-C", f"{work}/new", "mdvault.app"], check=True, env=dict(os.environ, COPYFILE_DISABLE="1"))
 env = dict(os.environ, TAURI_SIGNING_PRIVATE_KEY_PASSWORD="test")
-def sign(file, version):
+def sign(file, version, key=key):
     subprocess.run([f"{here}/../ui/node_modules/.bin/tauri", "signer", "sign", "-f", key, "--app-version", version, file],
                    check=True, capture_output=True, env=env)
     return open(file + ".sig").read()
@@ -43,6 +43,11 @@ good = sign(archive, "0.2.0")
 other = f"{work}/other"
 open(other, "w").write("something else")
 wrong = sign(other, "0.2.0")
+rotated = f"{work}/rotated.key"
+subprocess.run([f"{here}/../ui/node_modules/.bin/tauri", "signer", "generate", "--ci", "-p", "test", "-w", rotated],
+               check=True, capture_output=True)
+shutil.copy(archive, f"{work}/same-app")
+other_key = sign(f"{work}/same-app", "0.2.0", rotated)
 served["/app"] = open(archive, "rb").read()
 
 def manifest(version, signature):
@@ -117,6 +122,10 @@ for version in ["0.1.9", "0.1.0"]:
     expect(f"{version} is not offered to 0.1.9", r.get("check", {}).get("newer", 1) is None and refused(r, "install"), r)
 r, a = run("fake", manifest("0.2.0", wrong))
 expect("a file with a wrong signature is refused", refused(r, "download") and version_of(a) == "0.1.9", r)
+r, a = run("rotated", manifest("0.2.0", other_key))
+expect("a good file signed with another key is refused", refused(r, "download") and version_of(a) == "0.1.9", r)
+if refused(r, "download"):
+    print("   it says:", r["download"])
 r, a = run("relabelled", manifest("0.9.0", good))
 expect("an old file announced as a new version is refused", refused(r, "download") and version_of(a) == "0.1.9", r)
 r, a = run("interrupted", manifest("0.2.0", good), interrupt=True)
