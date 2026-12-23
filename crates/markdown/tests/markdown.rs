@@ -310,17 +310,11 @@ fn amounts_are_not_formulas() {
         "<strong>b</strong> <a class=\"internal\"",
     );
     has("$5 **b** [[a]]-$10", ">a</a>-$10</p>");
-    // Formulas next to them stay.
-    let x = inline("x");
-    has("$5-$10, $x$", &format!("<p>$5-$10, {x}</p>"));
-    has(
-        "$x$ **$5**/$10/$15/$20 `$1` $5 and $x$",
-        &format!("<p>{x} <strong>$5</strong>/$10/$15/$20 <code>$1</code> $5 and {x}</p>"),
-    );
-    has("$5-`$10` $x$", &format!("<p>$5-<code>$10</code> {x}</p>"));
-    has("costs $5 ($2x$)", &format!("costs $5 ({})", inline("2x")));
-    has("$5-$2x$", &format!("$5-{}", inline("2x")));
-    has("$5-$10 | $x$\n--|--\n", &x);
+    // The rest of that paragraph or cell has no math either, but others do.
+    has("$5-$10, $x$", "<p>$5-$10, $x$</p>");
+    has("$5-$10\n\n$x$", &inline("x"));
+    has("$5-$10 | $x$\n--|--\n", &inline("x"));
+    has("- $5-$10\n  - $x$\n", &inline("x"));
 }
 
 #[test]
@@ -423,16 +417,28 @@ proptest! {
         html(&text);
     }
 
-    /// Reading amounts again doesn't add, lose or move anything.
+    /// All text is still there, once, and so is every link that isn't part of a formula.
     #[test]
-    fn amounts_change_nothing_else(text in "([$][0-9a]|[$ab `*가-]|\\[\\[|\\]\\]|\\\\){0,30}") {
-        let shown = html(&text).replace("<span class=\"math math-inline\">", "$").replace("</span>", "$");
-        if !shown.contains("math") {
-            let words = |html: &str| html.split('<').filter_map(|s| Some(s.split_once('>')?.1.to_owned())).collect::<String>();
-            prop_assert_eq!(words(&shown).matches('$').count(), text.matches('$').count(), "{}", shown);
+    fn math_loses_nothing(text in "([$][0-9x]|[$xz `*가\n-]|\n\n|\n[-#>|] |\\[\\[|\\]\\]|\\](n[.]md)|\\\\){0,40}") {
+        // The same without math: a percent sign is punctuation too, but nothing special here.
+        let plain = text.replace('$', "%");
+        let words = |html: &str| html.split('<').filter_map(|s| Some(s.split_once('>')?.1.to_owned())).collect::<String>();
+        let shown = html(&text);
+        let (with, without) = (words(&shown), words(&html(&plain)));
+        // None of these are in any tag. A link may show another text than its path.
+        for letter in ['x', 'z', '가'] {
+            prop_assert!(shown.matches(letter).count() >= without.matches(letter).count(), "{}", shown);
         }
-        for link in parse(&text).links {
-            prop_assert_eq!(&text[link.path_range], link.path);
+        let formulas: String = shown.split("<span class=\"math ").skip(1).filter_map(|s| s.split("</span>").next()).collect();
+        if formulas.is_empty() {
+            prop_assert_eq!(with.replace('$', "%"), without);
+        }
+        let links = parse(&text).links;
+        for link in parse(&plain).links {
+            let kept = links.iter().any(|l| l.path_range == link.path_range);
+            // A formula of several lines has lost the marks of the quote around it.
+            let bare = |s: &str| s.replace("&gt;", "").replace(['>', ' ', '\n'], "");
+            prop_assert!(kept || bare(&formulas).contains(&bare(&text[link.path_range])), "{}", shown);
         }
     }
 
