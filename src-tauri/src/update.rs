@@ -24,6 +24,8 @@ pub struct UpdateCheck {
     pub current: String,
     /// Whether this copy is a preview.
     pub preview: bool,
+    /// Whether newer previews were looked for.
+    pub previews: bool,
     /// `null` if there is nothing newer to offer.
     pub newer: Option<NewVersion>,
 }
@@ -106,6 +108,7 @@ pub async fn check_update(
     Ok(UpdateCheck {
         current: app.package_info().version.to_string(),
         preview: !app.package_info().version.pre.is_empty(),
+        previews,
         newer,
     })
 }

@@ -7,6 +7,10 @@ export type UpdateCheck = { current: string,
  */
 preview: boolean, 
 /**
+ * Whether newer previews were looked for.
+ */
+previews: boolean, 
+/**
  * `null` if there is nothing newer to offer.
  */
 newer: NewVersion | null, };

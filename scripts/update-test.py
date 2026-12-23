@@ -184,15 +184,20 @@ def updated(name, r, a, version):
     signed = subprocess.run(["codesign", "--verify", "--strict", a]).returncode == 0
     expect(name, r.get("install") == "ok" and version_of(a) == version and signed and r.get("restarted") == {"tabs": ["a.md"]}, r)
 
-def nothing(name, r, a, version):
-    expect(name, r.get("check", {}).get("newer", 1) is None and refused(r, "install") and version_of(a) == version, r)
+def nothing(name, r, a, version, good):
+    """`good` is the start of the message in the green box, or None if it must not be green."""
+    notice = r.get("notice", {})
+    told = notice.get("good") is (good is not None) and notice.get("text", "").startswith(f"✓{good}mdvault {version}" if good else "")
+    expect(name, told and r.get("check", {}).get("newer", 1) is None and refused(r, "install") and version_of(a) == version, r)
+
+LATEST = "You are on the latest version"
 
 def releases():
     r, a = run("no-release", None)
-    expect("no published release is reported", refused(r, "check") and refused(r, "install"), r)
+    expect("no published release is reported", refused(r, "check") and refused(r, "install") and r["notice"]["good"] is False, r)
     for version in ["0.1.9", "0.1.0"]:
         r, a = run(f"version-{version}", manifest(version, good))
-        nothing(f"{version} is not offered to 0.1.9", r, a, "0.1.9")
+        nothing(f"{version} is not offered to 0.1.9", r, a, "0.1.9", LATEST)
     r, a = run("fake", manifest("0.2.0", wrong))
     expect("a file with a wrong signature is refused", refused(r, "download") and version_of(a) == "0.1.9", r)
     r, a = run("rotated", manifest("0.2.0", signed_with(second)))
@@ -215,11 +220,11 @@ def releases():
 def with_previews():
     beta = lambda version, port=PREVIEW: {version: manifest(version, port=port)}
     r, a = run("preview", manifest("0.2.0-beta.2", port=PREVIEW), port=PREVIEW)
-    nothing("a preview published as a release by mistake is not offered", r, a, "0.2.0-beta.1")
+    nothing("a preview published as a release by mistake is not offered", r, a, "0.2.0-beta.1", None)
     r, a = run("not-included", manifest("0.1.9", good), port=PREVIEW, previews=beta("0.2.0-beta.2"))
-    nothing("a preview isn't offered a newer one unless included, nor an older release", r, a, "0.2.0-beta.1")
+    nothing("a preview isn't offered a newer one unless included, nor an older release", r, a, "0.2.0-beta.1", None)
     r, a = run("older", manifest("0.1.9", good), port=PREVIEW, previews=beta("0.2.0-beta.1"), include=True)
-    nothing("previews included: an older release or the same preview isn't offered", r, a, "0.2.0-beta.1")
+    nothing("previews included: an older release or the same preview isn't offered", r, a, "0.2.0-beta.1", "You are on the latest preview version")
     r, a = run("next-preview", manifest("0.1.9", good), port=PREVIEW, previews=beta("0.2.0-beta.1") | beta("0.2.0-beta.2"), include=True)
     expect("the newest preview is offered as one", offered(r) == ("0.2.0-beta.2", True) and r["check"]["preview"] is True, r)
     updated("a preview updates to the next one", r, a, "0.2.0-beta.2")
@@ -237,7 +242,7 @@ def with_previews():
 def from_a_release():
     beta = {"0.2.0-beta.2": manifest("0.2.0-beta.2")}
     r, a = run("stay", manifest("0.1.9", good), previews=beta)
-    nothing("a release isn't offered a preview", r, a, "0.1.9")
+    nothing("a release isn't offered a preview", r, a, "0.1.9", LATEST)
     r, a = run("try-preview", manifest("0.1.9", good), previews=beta, include=True)
     updated("previews included: a release updates to a preview", r, a, "0.2.0-beta.2")
     copy = shutil.copy(f"{work}/0.2.0-beta.2.tar.gz", f"{work}/rotated-beta")

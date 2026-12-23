@@ -30,6 +30,13 @@
   await attempt("check", () => invoke("check_update"));
   await attempt("download", () => invoke("download_update"));
   await attempt("install", () => invoke("install_update"));
+  if (!out.check?.newer) {
+    // What the window says about it.
+    await invoke("choose_menu", { id: "check-updates" });
+    const last = () => [...document.querySelectorAll(".notice")].at(-1);
+    for (const end = Date.now() + 8000; (!last() || last().textContent.startsWith("Checking")) && Date.now() < end;) await new Promise((r) => setTimeout(r, 50));
+    out.notice = { good: last()?.classList.contains("good"), text: last()?.textContent };
+  }
   await write("report.md", out);
   if (out.install === "ok") await invoke("restart");
 })();

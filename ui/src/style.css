@@ -13,6 +13,8 @@
   --link: light-dark(#1f6f8b, #7dbdd6);
   --bad: light-dark(#b3361e, #ff9078);
   --bad-bg: light-dark(#fdeeea, #3b221d);
+  --good: light-dark(#1d6b34, #8fd6a0);
+  --good-bg: light-dark(#e3f5e7, #1c3524);
   --mark: light-dark(#fff0a8, #5a4d12);
   --code: light-dark(#8a3b12, #e0a888);
   --code-bg: light-dark(#f4f4f2, #26282c);
@@ -162,6 +164,8 @@ dialog.switcher { margin-top: 12vh; width: 560px; padding: 10px; }
 .notices { position: fixed; right: 16px; bottom: 34px; display: flex; flex-direction: column; gap: 8px; z-index: 20; max-width: 420px; }
 .notice { display: flex; align-items: center; gap: 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px 8px 14px; box-shadow: 0 6px 20px #0003; overflow-wrap: anywhere; }
 .notice.bad { background: var(--bad-bg); }
+.notice.good { background: var(--good-bg); border-color: var(--good); color: var(--good); }
+.notice .detail { font-size: 0.85em; }
 .welcome { margin: auto; text-align: center; }
 
 /* Paper. The note is laid out in .sheet, which the screen never shows. */

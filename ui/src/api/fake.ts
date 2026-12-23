@@ -176,7 +176,7 @@ export function connectFake(vault: FakeVault): Host {
     startup: async () => vault.info,
     chooseVault: async () => vault.info,
     quit: async () => void vault.calls.push("quit"),
-    checkUpdate: async () => ({ current: "0.0.0", preview: false, newer: null }),
+    checkUpdate: async () => ({ current: "0.0.0", preview: false, previews: false, newer: null }),
     downloadUpdate: async () => void vault.calls.push("download update"),
     installUpdate: async () => void vault.calls.push("install update"),
     releaseNotes: async () => "# Changelog\n\n## 0.2.0\n\n- Second\n\n## 0.1.0\n\n- First\n",

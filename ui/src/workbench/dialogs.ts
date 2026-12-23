@@ -44,14 +44,22 @@ export function ask(question: Question): Promise<{ button: string; value: string
 
 export interface NoticeOptions {
   bad?: boolean;
+  /** Green, with a check mark. */
+  good?: boolean;
+  /** Smaller text below. */
+  detail?: string;
   action?: { label: string; run(): void };
 }
 
-export function notice(text: string, { bad, action }: NoticeOptions = {}): void {
+export function notice(text: string, { bad, good, detail, action }: NoticeOptions = {}): void {
   let stack = document.querySelector(".notices");
   if (!stack) document.body.append((stack = h("div.notices", { role: "status" })));
-  const el = h("div.notice", {}, text);
+  const el = h("div.notice", {}, detail ? h("div", {}, text, h("div.detail", {}, detail)) : text);
   if (bad) el.classList.add("bad");
+  if (good) {
+    el.classList.add("good");
+    el.prepend(h("span", { "aria-hidden": "true" }, "✓"));
+  }
   if (action) {
     el.append(h("button", { onclick: () => (el.remove(), action.run()) }, action.label));
   }

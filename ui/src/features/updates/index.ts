@@ -27,8 +27,12 @@ async function update(host: Host, documents?: Documents): Promise<void> {
   };
 
   notice("Checking for updates…");
-  const { current, preview, newer } = await host.checkUpdate();
-  if (!newer) return notice(preview ? `There is nothing newer than the preview you have, mdvault ${current}.` : `mdvault ${current} is the latest version.`);
+  const { current, preview, previews, newer } = await host.checkUpdate();
+  if (!newer) {
+    // Newer previews weren't looked for, so this can't say that there are none.
+    if (preview && !previews) return notice(`There is no finished version newer than your preview, mdvault ${current}. To look for previews too, turn on Include Preview Versions in the mdvault menu.`);
+    return notice(`You are on the latest ${preview ? "preview " : ""}version`, { good: true, detail: `mdvault ${current}` });
+  }
 
   const title = `mdvault ${newer.version}${newer.preview ? ", a preview," : ""} is available`;
   const warning = newer.preview ? ["This version isn't finished and may have problems. Updates only go forward, so you'd keep it until a newer version is out."] : [];
