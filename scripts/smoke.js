@@ -163,6 +163,8 @@
       if (document.querySelectorAll(".preview tr").length < 150) return;
       observer.disconnect();
       if ($(".preview svg")) return;
+      // Newer versions of WebKit hold the page by themselves, older ones don't.
+      $(".preview").style.overflowAnchor = "none";
       $(".preview").scrollTop = $(".preview").scrollHeight / 2;
       start = place();
     }).observe($("#app"), { childList: true, subtree: true });
