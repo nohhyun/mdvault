@@ -78,7 +78,7 @@ pub fn parse(text: &str) -> Parsed {
     let mut heading: Option<(u8, usize, String)> = None;
     let mut slugs = Slugs::default();
 
-    for (event, range) in parser.into_offset_iter() {
+    for (event, range) in crate::events::events(text, parser) {
         match &event {
             Event::End(TagEnd::Link | TagEnd::Image) => {
                 if let Some(link) = open.pop() {
@@ -103,6 +103,11 @@ pub fn parse(text: &str) -> Parsed {
             Event::Text(t) | Event::Code(t) => {
                 if let Some((_, _, text)) = &mut heading {
                     text.push_str(t);
+                }
+            }
+            Event::InlineMath(_) | Event::DisplayMath(_) => {
+                if let Some((_, _, title)) = &mut heading {
+                    title.push_str(&text[range.clone()]);
                 }
             }
             _ => {}

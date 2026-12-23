@@ -117,6 +117,71 @@
     await until("two again", () => $(".preview a.internal"));
     return all;
   });
+  const loaded = () => document.querySelector('link[href*="katex"]') || [...document.fonts].some((f) => f.family.includes("KaTeX"));
+  await step("nothing for math is loaded without math", () => {
+    if (loaded()) throw new Error("KaTeX is there");
+  });
+  await step("formulas are typeset, and the place stays", async () => {
+    const text = Array.from({ length: 80 }, (_, i) => `Paragraph ${i} costs $5-$10\n\n$$\\sum_{n=0}^{${i}} \\frac{x^n}{n!}$$`).join("\n\n");
+    await invoke("create_note", { vaultId, note: "smoke/math.md", text: `${text}\n\n$\\nope$\n` });
+    await until("listed", async () => (await invoke("search", { vaultId, query: "Paragraph 60 costs" }))?.notes.length > 0);
+    key("f", { shiftKey: true });
+    const field = await until("search", () => $(".search input"));
+    field.value = "Paragraph 60 costs";
+    field.dispatchEvent(new Event("input"));
+    (await until("result", () => $(".result mark") && $(".result"))).click();
+    await until("typeset", () => document.querySelectorAll(".preview .katex-display").length === 80);
+    const wanted = () => [...document.querySelectorAll(".preview p")].find((p) => p.textContent.startsWith("Paragraph 60")).getBoundingClientRect().top - $(".preview").getBoundingClientRect().top;
+    await wait(200);
+    const first = wanted();
+    const height = $(".preview").scrollHeight;
+    if (!loaded()) throw new Error("the step before this can't tell whether KaTeX is loaded");
+    // With another note in the vault, this one is rendered again.
+    await invoke("create_note", { vaultId, note: "smoke/other.md", text: "" });
+    await wait(500);
+    if (Math.abs(first) > 30 || Math.abs(wanted() - first) > 1) throw new Error(`${first} -> ${wanted()}`);
+    if (![...document.fonts].some((f) => f.family.includes("KaTeX_Main") && f.status === "loaded")) throw new Error("no fonts");
+    if (!getComputedStyle($("[data-problem]"), "::after").content.includes("Undefined control sequence")) throw new Error("no message");
+    if (document.querySelectorAll(".preview .math").length !== 81) throw new Error("amounts are formulas");
+    await goTo("two");
+    await until("two again", () => $(".preview a.internal"));
+    return `${Math.round(first)} px from the top, ${height} px high`;
+  });
+  await step("the place stays inside a long table at the end", async () => {
+    const nodes = Array.from({ length: 12 }, (_, i) => `  t${i} --> t${i + 1}`).join("\n");
+    const rows = Array.from({ length: 150 }, (_, i) => `| Row ${i} | $\\frac{${i}}{x^2}$ |`).join("\n");
+    await invoke("create_note", { vaultId, note: "smoke/table.md", text: `# Table\n\n\`\`\`mermaid\nflowchart TD\n${nodes}\n\`\`\`\n\n| A | B |\n|--|--|\n${rows}\n` });
+    await until("listed", async () => (await invoke("tree", { vaultId })).some((e) => e.path === "smoke/table.md"));
+    const place = () => {
+      const edge = $(".preview").getBoundingClientRect().top;
+      const row = [...document.querySelectorAll(".preview tr")].find((tr) => tr.getBoundingClientRect().bottom > edge + 1);
+      return Number(/\d+/.exec(row.textContent)?.[0] ?? -1) - (row.getBoundingClientRect().top - edge) / row.offsetHeight;
+    };
+    // Scrolls before the diagram above is drawn.
+    let start;
+    new MutationObserver((_, observer) => {
+      if (document.querySelectorAll(".preview tr").length < 150) return;
+      observer.disconnect();
+      if ($(".preview svg")) return;
+      // Newer versions of WebKit hold the page by themselves, older ones don't.
+      $(".preview").style.overflowAnchor = "none";
+      $(".preview").scrollTop = $(".preview").scrollHeight / 2;
+      start = place();
+    }).observe($("#app"), { childList: true, subtree: true });
+    await goTo("table");
+    await until("drawing", () => $(".preview .diagram svg"));
+    const drawn = place();
+    // With another note in the vault, this one is rendered again.
+    for (let i = 0; i < 5; i++) {
+      await invoke("create_note", { vaultId, note: `smoke/another-${i}.md`, text: "" });
+      await wait(400);
+    }
+    const all = `row ${start?.toFixed(1)} -> ${drawn.toFixed(1)} -> ${place().toFixed(1)}`;
+    if (!(Math.abs(start - drawn) < 0.1 && Math.abs(place() - drawn) < 0.1)) throw new Error(all);
+    await goTo("two");
+    await until("two again", () => $(".preview a.internal"));
+    return all;
+  });
   await step("link opens a note", async () => {
     $(".preview a.internal").click();
     await until("one", () => $('.tab[aria-selected="true"]').textContent.includes("one"));

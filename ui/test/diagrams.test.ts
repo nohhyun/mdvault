@@ -85,7 +85,7 @@ it("finds the labels, each by itself, and not what isn't shown", async () => {
 it("a web page holds the drawing itself, or the source of one with a mistake", async () => {
   const api = new FakeVault({});
   api.render = async () => note("flowchart LR\n  A --> B", "flowchart LR\n  A[x").innerHTML;
-  const page = toHtml(await finishedNote(api, { path: "n.md", text: "" } as never), "n", new Map());
+  const page = await toHtml(await finishedNote(api, { path: "n.md", text: "" } as never), "n", new Map());
   expect(page.match(/<svg/g)).toHaveLength(1);
   expect(page).toContain("A[x</code>");
   expect(page).not.toMatch(/data-|Line 2/);

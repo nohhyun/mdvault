@@ -247,6 +247,123 @@ fn renders_blocks() {
     assert!(!html("---\nsecret: 1\n---\n\nbody\n").contains("secret"));
 }
 
+fn inline(tex: &str) -> String {
+    format!("<span class=\"math math-inline\">{tex}</span>")
+}
+
+fn display(tex: &str) -> String {
+    format!("<span class=\"math math-display\">{tex}</span>")
+}
+
+#[test]
+fn renders_formulas_as_their_source() {
+    has("$E = mc^2$.", &format!("<p>{}.</p>", inline("E = mc^2")));
+    has("$a_b*c*d_e<f$", &inline("a_b*c*d_e&lt;f"));
+    has("**$x$**, ($2x$), $5x$", &inline("2x"));
+    has("$$a$$", &display("a"));
+    has("$$\na\\\\\n  &= b\n$$\n", &display("\na\\\\\n  &amp;= b\n"));
+    has("> $$\n> a\n> $$\n", &display("\na\n"));
+    has("- $$\n  a\n  $$\n", &display("\na\n"));
+    has("| a |\n|--|\n| $\\|x\\|$ |\n", &inline("|x|"));
+    has("x[^1]\n\n[^1]: $n$\n", &inline("n"));
+    has(
+        "[$x$](a.md)",
+        &format!("kind=\"markdown\">{}</a>", inline("x")),
+    );
+    has("![a $x$](p%20q.png)", r#"alt="a $x$""#);
+    has("$<script>$", &inline("&lt;script&gt;"));
+    has("$a [0,1] b [i](j)$", &inline("a [0,1] b [i](j)"));
+}
+
+#[test]
+fn amounts_are_not_formulas() {
+    for text in [
+        "$5 to $10",
+        "$5-$10",
+        "$5–$10",
+        "$5/$10/$15/$20",
+        "($5)$6",
+        "US$5 and US$6",
+        "**$5**-**$10**",
+        "$5 or ($6)",
+        "$1,000.50, $2 and $3-$4",
+        "costs $5",
+        "$",
+        "$ x $",
+        r"\$x\$",
+        r"\$5 and 6\$",
+        r"$5 and 6\$",
+        "`$x$`",
+        "$5 for `a$b`",
+        "`a$b` or 5$",
+        "```\n$x$\n```",
+        "    $$x$$",
+        "| $5 | $6 |\n|--|--|\n| $7-$8 | 9$ |",
+        "# $5-$10",
+        "- $5-$10\n- $6",
+    ] {
+        assert!(!html(text).contains("math"), "{text:?} gave {}", html(text));
+    }
+    // What isn't math is ordinary Markdown.
+    has(
+        "$5 **b** [[a]]-$10",
+        "<strong>b</strong> <a class=\"internal\"",
+    );
+    has("$5 **b** [[a]]-$10", ">a</a>-$10</p>");
+    // The rest of that paragraph or cell has no math either, but others do.
+    has("$5-$10, $x$", "<p>$5-$10, $x$</p>");
+    has("$5-$10\n\n$x$", &inline("x"));
+    has("$5-$10 | $x$\n--|--\n", &inline("x"));
+    has("- $5-$10\n  - $x$\n", &inline("x"));
+}
+
+#[test]
+fn links_near_dollars_are_kept() {
+    use LinkStyle::*;
+    check("$5 [[note]] $10", Wiki, "note", None, "note");
+    check("$5-[[note]]-$10", Wiki, "note", None, "note");
+    check("$x$ [[note]] $y$", Wiki, "note", None, "note");
+    check("$5 [t](<n $6.md>)", Markdown, "n $6.md", None, "n $6.md");
+    assert_eq!(links("[[a$b]] [[c$d]]").len(), 2);
+    assert_eq!(links("[$a](b.md) [c$](d.md)").len(), 2);
+    assert_eq!(links("`[[a]]` $[[b]]$"), []);
+    assert_eq!(links("$5 in [[US$]]").len(), 1);
+    check(
+        "$5-$6 가 $7-$8 [t](a$1.md)",
+        Markdown,
+        "a$1.md",
+        None,
+        "a$1.md",
+    );
+    assert_eq!(links("[[note#E $x$]]")[0].2.as_deref(), Some("E $x$"));
+    for text in ["$5 [[a]]-$10", "[[a$b]] [[c$d]]", "$x$ [[a]]"] {
+        assert_eq!(
+            links(text).len(),
+            html(text).matches("<a ").count(),
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
+fn headings_with_formulas() {
+    let parsed = parse("# Energy $E = mc^2$\n\n## $5-$10\n\n## $$x$$\n");
+    let found: Vec<_> = parsed
+        .headings
+        .iter()
+        .map(|h| (h.text.as_str(), h.slug.as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("Energy $E = mc^2$", "energy-e--mc2"),
+            ("$5-$10", "5-10"),
+            ("$$x$$", "x")
+        ]
+    );
+    has("# $x$\n", &format!("<h1 id=\"md-x\">{}</h1>", inline("x")));
+}
+
 #[test]
 fn hostile_html_is_removed() {
     for text in [
@@ -293,11 +410,36 @@ fn unencodable_wiki_paths_are_refused() {
 proptest! {
     /// Never panics, and every range is exactly a slice of the source.
     #[test]
-    fn any_text_is_safe(text in "[\\[\\]()<>!|#`\\\\a가 \n:.&;%-]{0,60}") {
+    fn any_text_is_safe(text in "[\\[\\]()<>!|#`\\\\a가 \n:.&;%$$$5*{}-]{0,60}") {
         for link in parse(&text).links {
             prop_assert!(text.get(link.path_range).is_some());
         }
         html(&text);
+    }
+
+    /// All text is still there, once, and so is every link that isn't part of a formula.
+    #[test]
+    fn math_loses_nothing(text in "([$][0-9x]|[$xz `*가\n-]|\n\n|\n[-#>|] |\\[\\[|\\]\\]|\\](n[.]md)|\\\\){0,40}") {
+        // The same without math: a percent sign is punctuation too, but nothing special here.
+        let plain = text.replace('$', "%");
+        let words = |html: &str| html.split('<').filter_map(|s| Some(s.split_once('>')?.1.to_owned())).collect::<String>();
+        let shown = html(&text);
+        let (with, without) = (words(&shown), words(&html(&plain)));
+        // None of these are in any tag. A link may show another text than its path.
+        for letter in ['x', 'z', '가'] {
+            prop_assert!(shown.matches(letter).count() >= without.matches(letter).count(), "{}", shown);
+        }
+        let formulas: String = shown.split("<span class=\"math ").skip(1).filter_map(|s| s.split("</span>").next()).collect();
+        if formulas.is_empty() {
+            prop_assert_eq!(with.replace('$', "%"), without);
+        }
+        let links = parse(&text).links;
+        for link in parse(&plain).links {
+            let kept = links.iter().any(|l| l.path_range == link.path_range);
+            // A formula of several lines has lost the marks of the quote around it.
+            let bare = |s: &str| s.replace("&gt;", "").replace(['>', ' ', '\n'], "");
+            prop_assert!(kept || bare(&formulas).contains(&bare(&text[link.path_range])), "{}", shown);
+        }
     }
 
     /// Writing a path into a link and parsing it again gives the same path.

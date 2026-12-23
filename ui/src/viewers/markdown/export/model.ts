@@ -144,6 +144,7 @@ class Reader {
       const picture = this.pictures.get(node);
       return picture ? [{ type: "picture", picture, alt: node.alt }] : [];
     }
+    if (node.dataset.source) return [{ type: "text", text: clean(node.dataset.source).replace(/\s+/g, " "), ...style }];
     if (node.tagName === "BR") return [{ type: "break" }];
     if (node.tagName === "INPUT") return [];
     if (node.classList.contains("footnote-reference")) return this.#footnote(node);

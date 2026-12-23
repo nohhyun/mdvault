@@ -2,6 +2,7 @@
 //!
 //! Pure functions: text in, results out. This crate knows nothing about files or vaults.
 
+mod events;
 mod parse;
 mod render;
 mod target;
@@ -20,4 +21,5 @@ fn options() -> Options {
         | Options::ENABLE_FOOTNOTES
         | Options::ENABLE_WIKILINKS
         | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS
+        | Options::ENABLE_MATH
 }

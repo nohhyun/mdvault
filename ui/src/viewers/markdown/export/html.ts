@@ -3,7 +3,7 @@ import css from "./page.css?raw";
 import type { Pictures } from "./pictures";
 
 /** One file that needs nothing else. */
-export function toHtml(note: HTMLElement, name: string, pictures: Pictures): string {
+export async function toHtml(note: HTMLElement, name: string, pictures: Pictures): Promise<string> {
   const page = note.cloneNode(true) as HTMLElement;
   const originals = [...note.querySelectorAll("img")];
   page.querySelectorAll("img").forEach((img, i) => {
@@ -13,13 +13,16 @@ export function toHtml(note: HTMLElement, name: string, pictures: Pictures): str
     // It may hold more pixels than it's shown with.
     img.setAttribute("width", String(picture.width));
   });
+  const heading = page.querySelector("h1")?.cloneNode(true) as HTMLElement | undefined;
+  heading?.querySelectorAll<HTMLElement>("[data-source]").forEach((el) => (el.textContent = el.dataset.source!));
   for (const el of page.querySelectorAll("*")) {
     for (const { name } of [...el.attributes]) if (name.startsWith("data-")) el.removeAttribute(name);
   }
   // These only carried line numbers.
   for (const div of page.querySelectorAll("div:not([class]):not([id])")) div.replaceWith(...div.childNodes);
   const lang = /[가-힣]/.test(page.textContent ?? "") && !/[a-z]{4}/i.test(page.textContent ?? "") ? "ko" : "en";
-  const title = h("title", {}, page.querySelector("h1")?.textContent?.trim() || name);
+  const title = h("title", {}, heading?.textContent?.trim() || name);
+  const math = page.querySelector(".katex") ? `\n${(await import("./math-css")).default}` : "";
   return `<!doctype html>
 <html lang="${lang}">
 <head>
@@ -27,7 +30,7 @@ export function toHtml(note: HTMLElement, name: string, pictures: Pictures): str
 <meta name="viewport" content="width=device-width">
 ${title.outerHTML}
 <style>
-${css.trim()}
+${css.trim()}${math}
 </style>
 </head>
 <body>

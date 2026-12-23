@@ -4,6 +4,7 @@ import { debounce, h } from "../../dom";
 import { type AppContext, parseLocation } from "../../workbench";
 import { diagrams } from "./diagrams";
 import { highlight } from "./highlight";
+import { typeset } from "./math";
 
 /** The rendered note. The HTML comes from the core, already sanitized. */
 export class Preview {
@@ -54,11 +55,13 @@ export class Preview {
       const line = this.topLine();
       const current = () => turn === this.#turn;
       this.body.innerHTML = html;
-      void diagrams(this.body, current, (replace) => {
+      const change = (replace: () => void) => {
         this.#steadily(replace);
         this.onRendered();
-      });
-      // Not the same distance from the top: diagrams that aren't drawn yet have another height.
+      };
+      void typeset(this.body, current, change);
+      void diagrams(this.body, current, change);
+      // Not the same distance from the top: what isn't drawn yet has another height.
       this.scrollTo(this.#wanted ?? line);
       this.#wanted = null;
       this.onRendered();
@@ -113,15 +116,19 @@ export class Preview {
     await workbench.openFile({ path, newTab });
   }
 
-  #blocks(): HTMLElement[] {
-    return [...this.body.querySelectorAll<HTMLElement>("[data-line]")];
+  /** Where each block starts, and the last one ends, on the page and in the source. */
+  *#places(top: number): Generator<{ line: number; y: number }> {
+    for (const block of this.body.querySelectorAll<HTMLElement>("[data-line]")) {
+      yield { line: Number(block.dataset.line), y: block.getBoundingClientRect().top - top };
+    }
+    const end = this.body.lastElementChild;
+    if (end) yield { line: this.doc.text.split("\n").length + 1, y: end.getBoundingClientRect().bottom - top };
   }
 
   topLine(): number {
     const top = this.el.getBoundingClientRect().top;
     let before = { line: 1, y: this.body.getBoundingClientRect().top - top };
-    for (const block of this.#blocks()) {
-      const here = { line: Number(block.dataset.line), y: block.getBoundingClientRect().top - top };
+    for (const here of this.#places(top)) {
       if (here.y > 0) {
         const part = here.y > before.y ? -before.y / (here.y - before.y) : 0;
         return before.line + Math.max(0, part) * (here.line - before.line);
@@ -137,8 +144,7 @@ export class Preview {
     const top = this.el.getBoundingClientRect().top - this.el.scrollTop;
     let before = { line: 1, y: 0 };
     let after: typeof before | null = null;
-    for (const block of this.#blocks()) {
-      const here = { line: Number(block.dataset.line), y: block.getBoundingClientRect().top - top };
+    for (const here of this.#places(top)) {
       if (here.line > line) {
         after = here;
         break;
@@ -152,7 +158,9 @@ export class Preview {
   /** Changes the content without moving what's in view, even if something above it grows. */
   #steadily(change: () => void): void {
     const top = this.el.getBoundingClientRect().top;
-    const first = this.#blocks().find((block) => block.getBoundingClientRect().top >= top);
+    // Rows too, because a table is a single block.
+    const blocks = [...this.body.querySelectorAll("[data-line], tr")];
+    const first = blocks.find((block) => block.getBoundingClientRect().top >= top) ?? blocks.at(-1);
     const before = first?.getBoundingClientRect().top ?? 0;
     change();
     const moved = (first?.getBoundingClientRect().top ?? 0) - before;

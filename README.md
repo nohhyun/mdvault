@@ -4,6 +4,7 @@ A small, offline Mac app for a folder of Markdown notes, built with Rust, Tauri 
 
 - Notes open formatted. Edit shows the Markdown source.
 - `[[wiki links]]`, relative Markdown links, and backlinks.
+- LaTeX math: `$E = mc^2$` within a line, `$$…$$` on its own. Word and LaTeX exports keep its source.
 - Mermaid diagrams, drawn offline.
 - Printing, with book-like typography.
 - Export to a web page, Word (which Google Docs opens), PDF and LaTeX.

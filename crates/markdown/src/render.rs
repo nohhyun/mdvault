@@ -1,3 +1,4 @@
+use crate::events::events;
 use crate::parse::{parse, split_dest};
 use crate::target::is_external;
 use crate::{Heading, LinkStyle};
@@ -21,6 +22,7 @@ pub struct RenderOptions<'a> {
 ///
 /// - Vault links become `<a class="internal" data-path data-at>`, or `class="unresolved"`.
 /// - Top-level blocks and list items carry `data-line` (1-based source line).
+/// - Formulas become `<span class="math math-inline">` or `math-display`, holding their source.
 /// - Every `id` is prefixed with `md-`, so notes can't clash with the app's own elements.
 pub fn render(text: &str, links: &dyn LinkResolver, options: &RenderOptions) -> String {
     let headings = parse(text).headings;
@@ -34,7 +36,7 @@ pub fn render(text: &str, links: &dyn LinkResolver, options: &RenderOptions) -> 
         open: Vec::new(),
         image: None,
     };
-    for (event, range) in Parser::new_ext(text, crate::options()).into_offset_iter() {
+    for (event, range) in events(text, Parser::new_ext(text, crate::options())) {
         writer.event(event, range.start);
     }
     let mut raw = String::with_capacity(text.len() * 3 / 2);
@@ -184,6 +186,7 @@ impl<'a> Writer<'a, '_> {
                 self.html(tag);
             }
             Event::Text(t) | Event::Code(t) => image.alt.push_str(&t),
+            Event::InlineMath(t) | Event::DisplayMath(t) => image.alt.push_str(&format!("${t}$")),
             Event::SoftBreak | Event::HardBreak => image.alt.push(' '),
             _ => {}
         }

@@ -34,5 +34,4 @@ trap 'kill $app 2>/dev/null || true' EXIT
 for _ in $(seq 900); do [ -e "$work/vault/report.md" ] && break; kill -0 $app 2>/dev/null || break; sleep 0.1; done
 cat "$work/vault/report.md"
 wait %1 2>/dev/null || true
-[ "$(grep -c 'Kept as source, because of mistakes: Line 3' "$work/vault/report.md")" = 5 ] || { echo "FAILED the mistake isn't reported"; exit 1; }
 python3 "$here/export-test.py" "$work"

@@ -47,6 +47,9 @@ export async function loadPictures(note: HTMLElement): Promise<{ pictures: Pictu
         failed.push(decodeURIComponent(src.slice(src.lastIndexOf("/") + 1)));
         el.replaceWith(el.alt);
         continue;
+      } finally {
+        // Those of diagrams stay in memory otherwise.
+        if (src.startsWith("blob:")) URL.revokeObjectURL(src);
       }
     }
     pictures.set(el, picture);
