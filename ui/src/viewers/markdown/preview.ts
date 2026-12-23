@@ -2,6 +2,7 @@ import { describe } from "../../api";
 import type { Doc } from "../../documents";
 import { debounce, h } from "../../dom";
 import { type AppContext, parseLocation } from "../../workbench";
+import { diagrams } from "./diagrams";
 import { highlight } from "./highlight";
 import { typeset } from "./math";
 
@@ -19,11 +20,15 @@ export class Preview {
   /** A place to go once the note has been rendered. */
   #wanted: number | null = null;
   #later = debounce(150, () => void this.#render());
+  #dark = matchMedia("(prefers-color-scheme: dark)");
+  #recolor = () => this.update();
 
   constructor(private el: HTMLElement, private doc: Doc, private ctx: AppContext) {
     el.append(this.body);
     el.addEventListener("click", (e) => void this.#click(e));
     el.addEventListener("auxclick", (e) => e.preventDefault());
+    // Diagrams have fixed colors.
+    this.#dark.addEventListener("change", this.#recolor);
     el.addEventListener("scroll", () => {
       if (performance.now() > this.#quietUntil) this.onScroll();
     });
@@ -47,41 +52,23 @@ export class Preview {
     try {
       const html = await this.ctx.api.render(this.doc.path, text);
       if (turn !== this.#turn) return;
-      const top = this.el.scrollTop;
+      const line = this.topLine();
+      const current = () => turn === this.#turn;
       this.body.innerHTML = html;
-      const wanted = this.#wanted;
-      const place = () => (wanted === null ? this.#quietly(() => (this.el.scrollTop = top)) : this.scrollTo(wanted));
-      place();
+      const change = (replace: () => void) => {
+        this.#steadily(replace);
+        this.onRendered();
+      };
+      void typeset(this.body, current, change);
+      void diagrams(this.body, current, change);
+      // Not the same distance from the top: what isn't drawn yet has another height.
+      this.scrollTo(this.#wanted ?? line);
       this.#wanted = null;
       this.onRendered();
-      void highlight(this.body, () => turn === this.#turn, () => this.onRendered());
-      void typeset(this.body, ...this.#inPlace(turn, place));
+      void highlight(this.body, current, () => this.onRendered());
     } catch (e) {
       this.body.replaceChildren(h("p.empty", {}, describe(e)));
     }
-  }
-
-  /** `wanted` and `changed` for a step that changes the height of blocks. It asks right before each
-   *  change and tells right after. Until the reader scrolls, `place` finds the place again. From then
-   *  on, whatever is at the top of the window stays there. */
-  #inPlace(turn: number, place: () => void): [wanted: () => boolean, changed: () => void] {
-    let settled = this.el.scrollTop;
-    let moved = false;
-    let top: Element | undefined;
-    let before = 0;
-    const y = () => top?.getBoundingClientRect().top ?? 0;
-    return [() => {
-      moved ||= this.el.scrollTop !== settled;
-      const edge = this.el.getBoundingClientRect().top;
-      top = [...this.body.querySelectorAll("[data-line], tr")].findLast((el) => el.getBoundingClientRect().top <= edge);
-      before = y();
-      return turn === this.#turn;
-    }, () => {
-      if (moved) this.#quietly(() => (this.el.scrollTop += y() - before));
-      else place();
-      settled = this.el.scrollTop;
-      this.onRendered();
-    }];
   }
 
   async #click(e: MouseEvent): Promise<void> {
@@ -165,6 +152,16 @@ export class Preview {
     this.#quietly(() => (this.el.scrollTop = before.y + part * ((after?.y ?? before.y) - before.y)));
   }
 
+  /** Changes the content without moving what's in view, even if something above it grows. */
+  #steadily(change: () => void): void {
+    const top = this.el.getBoundingClientRect().top;
+    const first = this.#blocks().find((block) => block.getBoundingClientRect().top >= top);
+    const before = first?.getBoundingClientRect().top ?? 0;
+    change();
+    const moved = (first?.getBoundingClientRect().top ?? 0) - before;
+    if (moved !== 0) this.#quietly(() => (this.el.scrollTop += moved));
+  }
+
   #quietly(scroll: () => void): void {
     this.#quietUntil = performance.now() + 150;
     scroll();
@@ -177,5 +174,6 @@ export class Preview {
   destroy(): void {
     this.#turn++;
     this.#later.cancel();
+    this.#dark.removeEventListener("change", this.#recolor);
   }
 }

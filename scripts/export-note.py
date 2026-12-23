@@ -16,6 +16,9 @@ out = ["# Export & Test: 100% of_it #1\n", text(90) + "\n", "![A picture](pic.pn
     "```python\ndef total(items):\n    \"\"\"Adds up ✅ \\end{codeblock} %.\"\"\"\n\n    return sum(price for _, price in items)  # " + "wide " * 25 + "\n```\n",
     "```\n├── src\n│   └── main.rs   → 여행\n└── README\n```\n",
     "```\n┌" + "─" * 105 + "┐\n│ " + "wide diagram".ljust(104) + "│\n└" + "─" * 105 + "┘\n```\n",
+    "## Diagrams\n", "```mermaid\nflowchart LR\n  A[여행] -->|go| B{Really?}\n  click A \"https://example.com\"\n```\n", "Under the drawing.\n",
+    "```mermaid\nflowchart TD\n" + "\n".join(f"  n{i} --> n{i + 1}" for i in range(30)) + "\n```\n",
+    "```mermaid\nsequenceDiagram\n  Alice->>Bob: x\n  mistake here\n```\n",
     # The test looks at this section by itself, up to the next heading.
     "## Formulas with $E = mc^2$\n", r"Inline $\frac{a}{b}$, $\text{velocityword} \le 5$ and a mistake $\nope{1}$, but $5-$10 or US$5 and US$6." + "\n",
     "$$\n\\begin{aligned}\nf(x) &= \\sum_{n=0}^{\\infty} \\frac{x^n}{n!} \\\\\n     &= \\int_0^1 \\sqrt{x^2 + 1}\\,dx\n\\end{aligned}\n$$\n",

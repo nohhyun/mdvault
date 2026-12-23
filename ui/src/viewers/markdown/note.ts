@@ -1,11 +1,13 @@
 import type { Api } from "../../api";
 import type { Doc } from "../../documents";
 import { h } from "../../dom";
+import { diagrams } from "./diagrams";
 import { highlight } from "./highlight";
 import { typeset } from "./math";
 
 /** The formatted note as it is now, saved or not, ready to leave the app: code is colored,
- *  formulas are typeset, and links to other notes are plain text. */
+ *  formulas are typeset, diagrams are drawn in light colors, and links to other notes are plain
+ *  text. */
 export async function finishedNote(api: Api, doc: Doc): Promise<HTMLElement> {
   const note = h("article");
   // Never attached to the page, so images don't load until something asks for them.
@@ -20,7 +22,8 @@ export async function finishedNote(api: Api, doc: Doc): Promise<HTMLElement> {
     link.setAttribute("href", (link.getAttribute("href") ?? "").replace(/^#(?!md-)/, "#md-"));
   }
   await highlight(note, () => true, () => {});
-  await typeset(note, () => true, () => {});
+  await typeset(note, () => true, (replace) => replace());
+  await diagrams(note, () => true, (replace) => replace(), true);
   return note;
 }
 

@@ -18,7 +18,7 @@ const display = (tex: string) => `<span class="math math-display">${tex}</span>`
 async function shown(html: string): Promise<HTMLElement> {
   const note = document.createElement("article");
   note.innerHTML = html;
-  await typeset(note, () => true, () => {});
+  await typeset(note, () => true, (replace) => replace());
   return note;
 }
 
@@ -27,17 +27,22 @@ beforeEach(() => {
   document.head.innerHTML = "";
 });
 
-it("typesets formulas, once, and only if there are any and they're still wanted", async () => {
+it("typesets formulas in one change, only if there are any and they're still wanted", async () => {
   const note = document.createElement("article");
   let changes = 0;
+  const change = (replace: () => void) => {
+    changes++;
+    replace();
+  };
   note.innerHTML = '<p>$5 <code class="math">x</code></p>';
-  await typeset(note, () => true, () => changes++);
+  await typeset(note, () => true, change);
   expect(changes).toBe(0);
   note.innerHTML = `<p>${inline("x^2")} ${display("\n\\frac12\n")}</p>`;
-  await typeset(note, () => false, () => changes++);
+  await typeset(note, () => false, change);
   expect(changes).toBe(0);
   expect(note.querySelector(".katex")).toBeNull();
-  await typeset(note, () => true, () => changes++);
+  // From now on without waiting.
+  void typeset(note, () => true, change);
   expect(changes).toBe(1);
   expect(note.querySelectorAll(".katex")).toHaveLength(2);
   expect(note.querySelectorAll(".katex-display")).toHaveLength(1);
@@ -104,4 +109,11 @@ it("mistakes are reported after every export", async () => {
     await exportNote(api, { path: "n.md", text: "" } as never, format);
     expect(document.querySelector(".notice.bad")!.textContent, format).toContain("Undefined control sequence: \\nope");
   }
+});
+
+it("lists three mistakes at most", async () => {
+  const api = new FakeVault({});
+  api.render = async () => `<p>${inline("\\nope").repeat(5)}</p>`;
+  await exportNote(api, { path: "n.md", text: "" } as never, "html");
+  expect(document.querySelector(".notice.bad")!.textContent).toMatch(/^Exported n\.html\. Kept as source, because of mistakes: (Undefined[^;]*; ){3}and 2 more\./);
 });

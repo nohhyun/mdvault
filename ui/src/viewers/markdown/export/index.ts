@@ -6,8 +6,11 @@ import { layOut } from "../print";
 import { toHtml } from "./html";
 import { toLatex } from "./latex";
 import { readNote } from "./model";
-import { loadPictures } from "./pictures";
+import { diagramsToImages, loadPictures } from "./pictures";
 import { type Part, toWord } from "./word";
+
+/** How many mistakes to list. */
+const MOST = 3;
 
 /** Saves a copy in another format, wherever the reader chooses. The note itself isn't touched. */
 export async function exportNote(api: Api, doc: Doc, format: ExportFormat): Promise<void> {
@@ -20,15 +23,17 @@ export async function exportNote(api: Api, doc: Doc, format: ExportFormat): Prom
     done = await api.exportPdf(name);
   } else {
     note = await finishedNote(api, doc);
+    if (format !== "html") diagramsToImages(note);
     const loaded = await loadPictures(note);
     failed = loaded.failed;
     done = await api.exportFiles(format, name, await convert(note, name, format, loaded.pictures));
   }
   if (!done) return;
-  const mistakes = [...note.querySelectorAll<HTMLElement>("[data-problem]")].map((el) => el.dataset.problem);
+  const mistakes = [...note.querySelectorAll<HTMLElement>("[data-problem]")].map((el) => el.dataset.problem!.replace(/\.$/, ""));
+  if (mistakes.length > MOST) mistakes.splice(MOST, Infinity, `and ${mistakes.length - MOST} more`);
   const problems = [
     failed.length > 0 ? `These images couldn't be read: ${failed.join(", ")}.` : "",
-    mistakes.length > 0 ? `Left as written, because of a mistake: ${mistakes.slice(0, 3).join("; ")}${mistakes.length > 3 ? `; and ${mistakes.length - 3} more` : ""}.` : "",
+    mistakes.length > 0 ? `Kept as source, because of mistakes: ${mistakes.join("; ")}.` : "",
     done.missing.length > 0 ? `The fonts don't have these characters, so they're left out: ${done.missing.join(" ")}` : "",
   ].filter(Boolean).join(" ");
   notice(`Exported ${done.name}. ${problems}`.trim(), {
