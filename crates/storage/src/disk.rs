@@ -1,7 +1,7 @@
 use crate::icloud::{NoDownloads, is_placeholder};
 use crate::{
-    ChangeHandler, ContentHash, Error, FileContent, FileEntry, FileKind, ReadMode, RelPath, Result,
-    SaveOutcome, Storage, WatchGuard, sys, watch,
+    ChangeHandler, ContentHash, Error, FileContent, FileEntry, FileKind, Listing, ReadMode,
+    RelPath, Result, SaveOutcome, Storage, WatchGuard, sys, watch,
 };
 use std::fs::{self, File, FileTimes, Metadata, OpenOptions};
 use std::io::{self, Write};
@@ -139,47 +139,6 @@ impl DiskStorage {
         Ok(meta.is_file().then_some(meta))
     }
 
-    fn scan_folder(&self, folder: Option<&RelPath>, out: &mut Vec<FileEntry>) -> Result<()> {
-        let location = folder.map_or(self.root.clone(), |f| self.root.join(f.as_str()));
-        let children = match fs::read_dir(&location) {
-            Ok(children) => children,
-            Err(e) => match folder {
-                // One unreadable folder shouldn't hide the rest of the vault.
-                Some(_) => return Ok(()),
-                None => {
-                    return Err(Error::Io {
-                        path: RelPath::new("vault")?,
-                        source: e,
-                    });
-                }
-            },
-        };
-        for child in children.flatten() {
-            let Ok(name) = child.file_name().into_string() else {
-                continue;
-            };
-            let path = match folder {
-                Some(folder) => format!("{folder}/{name}"),
-                None => name,
-            };
-            // Hidden names are not valid paths, which skips them here.
-            let Ok(path) = RelPath::new(path) else {
-                continue;
-            };
-            let Ok(Some(meta)) = self.visible_meta(&path, &child.path()) else {
-                continue;
-            };
-            let entry = self.entry(path, &meta);
-            let descend = entry.kind == FileKind::Folder && entry.downloaded;
-            let path = descend.then(|| entry.path.clone());
-            out.push(entry);
-            if let Some(path) = path {
-                self.scan_folder(Some(&path), out)?;
-            }
-        }
-        Ok(())
-    }
-
     /// A new name for a temporary file on the same volume as `target`.
     fn temp_path(&self, target: &Path) -> io::Result<PathBuf> {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -247,10 +206,37 @@ impl DiskStorage {
 }
 
 impl Storage for DiskStorage {
-    fn scan(&self) -> Result<Vec<FileEntry>> {
+    fn list(&self, folder: Option<&RelPath>) -> Result<Listing> {
         let _guard = NoDownloads::on_this_thread();
-        let mut out = Vec::new();
-        self.scan_folder(None, &mut out)?;
+        let location = folder.map_or(Ok(self.root.clone()), |f| self.locate(f))?;
+        let children = fs::read_dir(location).map_err(|e| match folder {
+            Some(folder) => Error::io(folder, e),
+            None => Error::Io {
+                path: RelPath::new("vault").expect("a valid name"),
+                source: e,
+            },
+        })?;
+        let mut out = Listing::default();
+        for child in children.flatten() {
+            let Ok(name) = child.file_name().into_string() else {
+                continue;
+            };
+            let path = match folder {
+                Some(folder) => format!("{folder}/{name}"),
+                None => name.clone(),
+            };
+            // Hidden names are not valid paths, which skips them here.
+            let Ok(path) = RelPath::new(path) else {
+                continue;
+            };
+            // The type comes with the listing and costs nothing.
+            let is_folder = child.file_type().is_ok_and(|t| t.is_dir());
+            if !is_folder && FileKind::of(&path) == FileKind::Other {
+                out.others.push(name);
+            } else if let Ok(Some(meta)) = self.visible_meta(&path, &child.path()) {
+                out.entries.push(self.entry(path, &meta));
+            }
+        }
         Ok(out)
     }
 

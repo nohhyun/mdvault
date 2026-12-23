@@ -108,19 +108,12 @@ impl Names {
         if path.is_empty() {
             return None;
         }
-        let folder = source.parent();
-        let folder = folder.as_ref().map_or("", RelPath::as_str);
-        if !style.is_wiki() {
-            return self.at(&join(folder, path)?);
-        }
-        let path = path.trim_matches('/');
-        // `..` has no meaning when searching by name, but works from the note's folder.
-        if path.split('/').any(|part| part == ".." || part == ".") {
-            return self.at(&join(folder, path)?);
-        }
-        self.at(path)
-            .or_else(|| self.at(&join(folder, path)?))
-            .or_else(|| self.ending(path))
+        let exact = exact_paths(source, path, style);
+        let found = exact.iter().find_map(|p| self.at(p));
+        found.or_else(|| {
+            let path = path.trim_matches('/');
+            (style.is_wiki() && !has_dots(path)).then(|| self.ending(path))?
+        })
     }
 
     pub fn resolve_link(&self, source: &RelPath, link: &Link) -> Option<RelPath> {
@@ -159,6 +152,23 @@ impl Names {
         }
         None
     }
+}
+
+/// `..` has no meaning when searching by name, but works from the note's folder.
+fn has_dots(path: &str) -> bool {
+    path.split('/').any(|part| part == ".." || part == ".")
+}
+
+/// The places a link names directly, the preferred one first.
+pub fn exact_paths(source: &RelPath, path: &str, style: LinkStyle) -> Vec<String> {
+    let folder = source.parent();
+    let folder = folder.as_ref().map_or("", RelPath::as_str);
+    if !style.is_wiki() {
+        return join(folder, path).into_iter().collect();
+    }
+    let path = path.trim_matches('/');
+    let from_root = (!has_dots(path)).then(|| path.to_owned());
+    from_root.into_iter().chain(join(folder, path)).collect()
 }
 
 /// How a link was written, so a rewritten one can look the same.

@@ -40,7 +40,12 @@ async function open(host: Host, info: VaultInfo): Promise<void> {
   const count = workbench.statusItem();
   api.onEvent((event) => {
     if (event.type !== "ready") return;
-    count.textContent = `${event.notes} notes${event.skipped > 0 ? ` · ${event.skipped} not indexed` : ""}`;
+    const { notes, skipped, unreadable } = event;
+    count.textContent = [
+      `${notes} notes`,
+      ...(skipped > 0 ? [`${skipped} not indexed`] : []),
+      ...(unreadable > 0 ? [`${unreadable} folder${unreadable === 1 ? "" : "s"} can't be read`] : []),
+    ].join(" · ");
   });
   if (!info.ready) count.textContent = "Indexing…";
   document.title = info.name;

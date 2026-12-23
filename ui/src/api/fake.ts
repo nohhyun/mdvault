@@ -1,5 +1,7 @@
 import type { Api, ExportFile, Failure, Host, NoteMatches, NoteText, RenamePreview, VaultEvent, VaultInfo } from "./index";
 
+const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
+
 /** A stand-in for the core, for tests and for running the window in a browser. */
 export class FakeVault implements Api {
   readonly files = new Map<string, string>();
@@ -50,10 +52,13 @@ export class FakeVault implements Api {
     }
     return [
       ...[...folders].map((path) => ({ path, kind: "folder" as const, downloaded: true })),
-      ...[...this.files.keys()].map((path) => ({
-        path, kind: path.endsWith(".md") ? ("markdown" as const) : ("other" as const), downloaded: true,
-      })),
+      ...[...this.files.keys()].filter((path) => path.endsWith(".md"))
+        .map((path) => ({ path, kind: "markdown" as const, downloaded: true })),
     ];
+  }
+  async otherFiles(folder: string) {
+    return [...this.files.keys()].filter((path) => !path.endsWith(".md") && folderOf(path) === folder)
+      .map((path) => ({ path, kind: "other" as const, downloaded: true }));
   }
   async readNote(path: string): Promise<NoteText> {
     const text = this.#get(path);

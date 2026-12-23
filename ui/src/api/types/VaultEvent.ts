@@ -4,4 +4,8 @@ export type VaultEvent = { "type": "treeChanged" } | { "type": "fileChanged", pa
 /**
  * Notes not in the index because they aren't downloaded.
  */
-skipped: number, };
+skipped: number, 
+/**
+ * Folders that couldn't be read.
+ */
+unreadable: number, };

@@ -1,5 +1,5 @@
 import type { TreeEntry } from "../../api";
-import { h } from "../../dom";
+import { debounce, h } from "../../dom";
 import { baseName, type Feature, folderOf, title } from "../../workbench";
 
 const ROW = 26;
@@ -12,8 +12,15 @@ interface Row {
 
 /** The folder tree. Only visible rows exist in the page, so its size doesn't matter. */
 export const tree: Feature = ({ api, workbench }) => {
+  /** By folder, as the core's index knows them. */
   const children = new Map<string, TreeEntry[]>();
+  /** The other files in folders that are open. The core only looks for them when asked. */
+  const others = new Map<string, TreeEntry[]>();
+  /** What to show in a folder, in order. Filled when first needed. */
+  const sorted = new Map<string, TreeEntry[]>();
   const expanded = new Set<string>();
+  /** The last request for each folder, so that a slow, older answer can't win. */
+  const asked = new Map<string, symbol>();
   let rows: Row[] = [];
   let selected: string | null = null;
 
@@ -21,10 +28,38 @@ export const tree: Feature = ({ api, workbench }) => {
   const panel = h("div.tree", { tabIndex: 0, role: "tree" }, inner);
   workbench.addLeftPanel("tree", "Files", panel);
 
+  function content(folder: string): TreeEntry[] {
+    let list = sorted.get(folder);
+    if (!list) {
+      const rank = (e: TreeEntry) => (e.kind === "folder" ? 0 : 1);
+      list = [...(children.get(folder) ?? []), ...(others.get(folder) ?? [])];
+      list.sort((a, b) => rank(a) - rank(b) || order.compare(baseName(a.path), baseName(b.path)));
+      sorted.set(folder, list);
+    }
+    return list;
+  }
+
+  async function lookForOthers(folder: string) {
+    const turn = Symbol();
+    asked.set(folder, turn);
+    // The folder may be gone by now, or can't be read.
+    const found = await api.otherFiles(folder).catch(() => []);
+    if (asked.get(folder) !== turn) return;
+    others.set(folder, found);
+    sorted.delete(folder);
+    layout();
+  }
+
+  function expand(folder: string) {
+    if (expanded.has(folder)) return;
+    expanded.add(folder);
+    void lookForOthers(folder);
+  }
+
   function layout() {
     rows = [];
     const add = (folder: string, depth: number) => {
-      for (const entry of children.get(folder) ?? []) {
+      for (const entry of content(folder)) {
         rows.push({ entry, depth });
         if (entry.kind === "folder" && expanded.has(entry.path)) add(entry.path, depth + 1);
       }
@@ -56,7 +91,7 @@ export const tree: Feature = ({ api, workbench }) => {
   function activate(entry: TreeEntry, newTab = false) {
     selected = entry.path;
     if (entry.kind === "folder") {
-      if (!expanded.delete(entry.path)) expanded.add(entry.path);
+      if (!expanded.delete(entry.path)) expand(entry.path);
       layout();
     } else {
       draw();
@@ -66,8 +101,8 @@ export const tree: Feature = ({ api, workbench }) => {
 
   function show(path: string, open = false) {
     selected = path;
-    for (let folder = folderOf(path); folder; folder = folderOf(folder)) expanded.add(folder);
-    if (open) expanded.add(path);
+    for (let folder = folderOf(path); folder; folder = folderOf(folder)) expand(folder);
+    if (open) expand(path);
     layout();
     const at = rows.findIndex((row) => row.entry.path === path) * ROW;
     if (at >= 0 && (at < panel.scrollTop || at > panel.scrollTop + panel.clientHeight - ROW)) {
@@ -149,17 +184,29 @@ export const tree: Feature = ({ api, workbench }) => {
 
   workbench.on("tree", (entries) => {
     children.clear();
+    sorted.clear();
     for (const entry of entries) {
       const folder = folderOf(entry.path);
       const siblings = children.get(folder);
       if (siblings) siblings.push(entry);
       else children.set(folder, [entry]);
     }
-    const rank = (e: TreeEntry) => (e.kind === "folder" ? 0 : 1);
-    for (const list of children.values()) {
-      list.sort((a, b) => rank(a) - rank(b) || order.compare(baseName(a.path), baseName(b.path)));
-    }
     layout();
+    for (const folder of ["", ...expanded]) {
+      if (!folder || workbench.files.has(folder)) void lookForOthers(folder);
+    }
+  });
+  const stale = new Set<string>();
+  const lookAgain = debounce(50, () => {
+    stale.forEach((folder) => void lookForOthers(folder));
+    stale.clear();
+  });
+  api.onEvent((event) => {
+    if (event.type !== "fileChanged" || workbench.files.has(event.path)) return;
+    const folder = folderOf(event.path);
+    if (folder && !expanded.has(folder)) return;
+    stale.add(folder);
+    lookAgain();
   });
   workbench.on("active", (path) => path && show(path));
   workbench.on("showInTree", (path) => {

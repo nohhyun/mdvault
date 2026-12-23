@@ -70,6 +70,7 @@ fn main() {
             commands::save_session,
             commands::quit,
             commands::tree,
+            commands::other_files,
             commands::read_note,
             commands::save_note,
             commands::create_note,

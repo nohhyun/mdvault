@@ -1,10 +1,13 @@
 use mdvault_engine::*;
 use mdvault_markdown::parse;
-use mdvault_storage::{ContentHash, JournalStore, MemoryJournal, MemoryStorage, RelPath};
+use mdvault_storage::{
+    Change, ContentHash, DiskStorage, JournalStore, MemoryJournal, MemoryStorage, RelPath, Storage,
+};
 use proptest::prelude::*;
 use std::collections::BTreeMap;
 use std::io;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 fn p(path: &str) -> RelPath {
     RelPath::new(path).unwrap()
@@ -197,6 +200,118 @@ fn folders_and_case_can_be_renamed() {
     assert!(t.disk.files().contains_key("b.md"));
 }
 
+fn paths(files: Vec<TreeEntry>) -> Vec<String> {
+    files.into_iter().map(|f| f.path).collect()
+}
+
+#[test]
+fn other_files_are_listed_but_not_tracked() {
+    let t = test(&[
+        ("a.md", "[t](x/linked.docx)"),
+        ("x/linked.docx", ""),
+        ("x/other.docx", ""),
+        ("x/b.md", ""),
+        ("top.zip", ""),
+    ]);
+    assert_eq!(paths(t.vault.tree()), ["a.md", "x", "x/b.md"]);
+    assert_eq!(paths(t.vault.other_files(None).unwrap()), ["top.zip"]);
+    let mut inside = paths(t.vault.other_files(Some(&p("x"))).unwrap());
+    inside.sort();
+    assert_eq!(inside, ["x/linked.docx", "x/other.docx"]);
+    assert_eq!(t.vault.quick_open("docx"), ["x/linked.docx"]);
+    assert_eq!(t.backlinks("x/linked.docx"), ["a.md"]);
+
+    // An open folder has to show it.
+    t.disk.write_outside(&p("x/new.docx"), Some(b""));
+    let changed = |path: &str| VaultEvent::FileChanged { path: path.into() };
+    assert_eq!(t.events(), [changed("x/new.docx")]);
+    // The notes that link to it have to show that it's gone, or back.
+    t.vault.trash(&p("x/linked.docx")).unwrap();
+    assert_eq!(
+        t.events(),
+        [VaultEvent::TreeChanged, changed("x/linked.docx")]
+    );
+    assert_eq!(t.vault.quick_open("docx"), [""; 0]);
+}
+
+#[test]
+fn links_to_other_files_are_shown_as_soon_as_they_work() {
+    let t = test(&[("a.md", "[r](report.docx)"), ("b.md", ""), ("c.docx", "")]);
+    let resolved = |note: &str, text: &str| !t.vault.render(&p(note), text, "").contains("unres");
+    assert!(!resolved("a.md", "[r](report.docx)"));
+    t.disk.write_outside(&p("report.docx"), Some(b""));
+    assert_eq!(t.events()[0], VaultEvent::TreeChanged);
+    assert!(resolved("a.md", "[r](report.docx)"));
+
+    // The formatted note can be shown before it's saved.
+    assert!(!resolved("b.md", "[c](c.docx)"));
+    t.save("b.md", "[c](c.docx)");
+    assert_eq!(t.events(), [VaultEvent::TreeChanged]);
+    assert!(resolved("b.md", "[c](c.docx)"));
+    t.save("b.md", "[c](c.docx) and more");
+    assert_eq!(t.events(), []);
+}
+
+/// The index left them out, but a link to one must not end up leading to another.
+#[test]
+fn renames_tell_other_files_of_the_same_name_apart() {
+    let t = test(&[
+        ("a/x.docx", ""),
+        ("b/x.docx", ""),
+        ("b/y.docx", ""),
+        ("n.md", ""),
+        ("plan.md", ""),
+        ("sub/README", ""),
+    ]);
+    t.save("n.md", "[[x.docx]] [[plan]]");
+    t.rename("b/x.docx", "b/z.docx");
+    assert_eq!(t.text("n.md"), "[[x.docx]] [[plan]]");
+    // A new name must not take over the link.
+    t.save("n.md", "[[y.docx]] [[plan]]");
+    t.rename("a/x.docx", "y.docx");
+    assert_eq!(t.text("n.md"), "[[b/y.docx]] [[plan]]");
+    // `[[README]]` would lead to the file without an extension.
+    t.rename("plan.md", "z/README.md");
+    assert_eq!(t.text("n.md"), "[[b/y.docx]] [[z/README]]");
+}
+
+/// The index doesn't look for such files again until the next walk, but a rename must.
+#[test]
+fn renaming_other_files_updates_links_typed_since() {
+    let t = test(&[
+        ("a.md", ""),
+        ("x/y/one.docx", ""),
+        ("z/two.docx", ""),
+        ("three.docx", ""),
+        ("b/new.docx", ""),
+    ]);
+    t.save("a.md", "[[one.docx]] [[two.docx]] [t](three.docx)");
+    assert_eq!(t.backlinks("three.docx"), ["a.md"]);
+    // `[[new.docx]]` would lead to the one in `b`.
+    t.rename("x/y/one.docx", "x/y/new.docx");
+    assert_eq!(
+        t.text("a.md"),
+        "[[y/new.docx]] [[two.docx]] [t](three.docx)"
+    );
+    t.rename("z", "q");
+    t.rename("three.docx", "q/3.docx");
+    assert_eq!(t.text("a.md"), "[[y/new.docx]] [[two.docx]] [t](q/3.docx)");
+    assert_eq!(t.backlinks("q/two.docx"), ["a.md"]);
+    t.rename("q/two.docx", "q/two.md");
+    assert_eq!(t.text("a.md"), "[[y/new.docx]] [[two]] [t](q/3.docx)");
+}
+
+#[test]
+fn unreadable_folders_keep_what_is_known() {
+    let t = test(&[("x/a.md", "word"), ("b.md", "")]);
+    t.disk.fail_writes(&p("x"));
+    t.disk.report(Change::Rescan);
+    t.disk.report(Change::Paths(vec![p("x")]));
+    assert_eq!(t.vault.search("word").unwrap().unwrap().notes.len(), 1);
+    let fresh = open(t.disk.clone(), Arc::default());
+    assert_eq!(paths(fresh.vault.tree()), ["b.md", "x"]);
+}
+
 #[test]
 fn rename_refuses_to_overwrite() {
     let t = test(&[("a.md", "a"), ("b.md", "b")]);
@@ -258,7 +373,6 @@ fn interrupted_renames_can_be_finished_or_undone() {
             let disk = MemoryStorage::new(start);
             let mut left = step;
             if left > 0 {
-                use mdvault_storage::Storage;
                 disk.rename(&p("a.md"), &p("z/a2.md")).unwrap();
                 left -= 1;
             }
@@ -307,7 +421,10 @@ fn rename_records_of_other_versions() {
         let journal = Arc::new(MemoryJournal::default());
         journal.store(unreadable.as_bytes()).unwrap();
         let t = open(MemoryStorage::new(files), journal);
-        assert!(matches!(t.vault.interrupted_rename(), Err(Error::Journal(_))));
+        assert!(matches!(
+            t.vault.interrupted_rename(),
+            Err(Error::Journal(_))
+        ));
         assert!(t.vault.plan_rename(&p("a.md"), &p("c.md")).is_err());
         assert_eq!(t.journal.load().unwrap().unwrap(), unreadable.as_bytes());
         t.vault.forget_rename().unwrap();
@@ -373,6 +490,10 @@ const PATHS: &[&str] = &[
     "z/가.md",
     "x/pic.png",
     "a/b.md",
+    "r.docx",
+    "x/r.docx",
+    "x/y/s.docx",
+    "x/y/n",
 ];
 const TARGETS: &[&str] = &[
     "a.md",
@@ -410,6 +531,12 @@ const LINKS: &[&str] = &[
     "[t](./b.md)",
     "[[a/b]]",
     "[t](../../x/pic.png)",
+    "[[r.docx]]",
+    "[t](x/r.docx)",
+    "[[y/s.docx]]",
+    "[t](../s.docx)",
+    "[[s.docx]]",
+    "[[n]]",
 ];
 
 fn targets(
@@ -448,18 +575,36 @@ proptest! {
         notes in proptest::collection::vec((0..PATHS.len(), proptest::collection::vec(0..LINKS.len(), 0..6)), 2..8),
         from in 0..PATHS.len() + 2,
         to in 0..TARGETS.len(),
+        typed in proptest::bool::ANY,
     ) {
         let disk = MemoryStorage::default();
         for (path, links) in &notes {
             let text: Vec<_> = links.iter().map(|l| LINKS[*l]).collect();
             let text = if PATHS[*path].ends_with(".md") { text.join("\n") } else { String::new() };
-            let _ = mdvault_storage::Storage::create_file(&disk, &p(PATHS[*path]), text.as_bytes());
+            let _ = disk.create_file(&p(PATHS[*path]), text.as_bytes());
         }
         let from = PATHS.get(from).copied().unwrap_or(["x", "x/y"][from.saturating_sub(PATHS.len()).min(1)]);
-        let to = if from.ends_with(".md") { TARGETS[to] } else if from.ends_with(".png") { "z/new pic.png" } else { "z/moved" };
+        let to = if from.ends_with(".md") {
+            TARGETS[to]
+        } else if from.ends_with(".png") {
+            "z/new pic.png"
+        } else if from.ends_with(".docx") {
+            // Also to a name that other files have, and to another kind.
+            ["z/r.docx", "x/s.docx", "a.md"][to % 3]
+        } else {
+            "z/moved"
+        };
+        let before = disk.files();
+        let targets_before = targets(&open(disk.copy(), Arc::default()).vault, &before);
+        // The links may all have been typed since the vault was opened.
+        let notes = before.iter().filter(|(path, _)| typed && path.ends_with(".md"));
+        for (path, _) in notes.clone() {
+            disk.write_outside(&p(path), Some(b""));
+        }
         let t = open(disk, Arc::default());
-        let before = t.disk.files();
-        let targets_before = targets(&t.vault, &before);
+        for (path, text) in notes {
+            t.save(path, text);
+        }
         let Ok(plan) = t.vault.plan_rename(&p(from), &p(to)) else { return Ok(()) };
         let unfixable = plan.unfixable.len();
         let result = t.vault.apply_rename(plan.id).unwrap();
@@ -493,4 +638,162 @@ proptest! {
         t.vault.undo_rename().unwrap();
         prop_assert_eq!(t.disk.files(), before);
     }
+}
+
+// ---- Property test: following changes leads to the same index as starting over.
+
+const PLACES: &[&str] = &["a", "A", "b", "a/c", "b/c", "a/c/d", "b/a"];
+const NAMES: &[&str] = &["n.md", "N.md", "r.docx", "p.png"];
+
+#[derive(Debug, Clone)]
+enum Outside {
+    Write(usize, usize),
+    Move(usize, usize),
+    /// Two folders trade places, which leaves both names in place.
+    Swap(usize, usize),
+    Trash(usize),
+    MoveFile(usize, usize, usize),
+    TrashFile(usize, usize),
+}
+
+fn outside() -> impl Strategy<Value = Outside> {
+    let place = || 0..PLACES.len();
+    let name = || 0..NAMES.len();
+    prop_oneof![
+        3 => (place(), name()).prop_map(|(a, b)| Outside::Write(a, b)),
+        3 => (place(), place()).prop_map(|(a, b)| Outside::Move(a, b)),
+        2 => (place(), place()).prop_map(|(a, b)| Outside::Swap(a, b)),
+        1 => place().prop_map(Outside::Trash),
+        1 => (place(), name(), place()).prop_map(|(a, b, c)| Outside::MoveFile(a, b, c)),
+        1 => (place(), name()).prop_map(|(a, b)| Outside::TrashFile(a, b)),
+    ]
+}
+
+/// `path` with its folders spelled as they are on disk.
+fn spelled(disk: &MemoryStorage, path: &str) -> RelPath {
+    let Some((folder, name)) = path.rsplit_once('/') else {
+        return p(path);
+    };
+    p(&format!("{}/{name}", existing(disk, folder)))
+}
+
+/// `path` as it is on disk, if it's there in any spelling.
+fn existing(disk: &MemoryStorage, path: &str) -> RelPath {
+    let path = spelled(disk, path);
+    disk.stat(&path).unwrap().map_or(path, |f| f.path)
+}
+
+/// `path` and those of its folders that don't exist yet. macOS names them as well.
+fn created(disk: &MemoryStorage, path: &RelPath) -> Vec<RelPath> {
+    let missing = |f: &RelPath| disk.stat(f).unwrap().is_none();
+    let folders = std::iter::successors(path.parent(), RelPath::parent).take_while(missing);
+    folders.chain([path.clone()]).collect()
+}
+
+/// Makes the change, and returns the paths macOS would name. Impossible changes do nothing.
+fn apply(disk: &MemoryStorage, change: &Outside, size: usize) -> Vec<RelPath> {
+    let file = |at: usize, name: usize| spelled(disk, &format!("{}/{}", PLACES[at], NAMES[name]));
+    let folder = |at: usize| spelled(disk, PLACES[at]);
+    let rename = |from: RelPath, to: RelPath| {
+        let mut named = created(disk, &to);
+        named.push(from.clone());
+        disk.rename(&from, &to).map_or(vec![], |()| named)
+    };
+    match *change {
+        Outside::Write(place, name) => {
+            let text = format!("[[r.docx]]\n[t](../n.md)\n{}", "x".repeat(size));
+            let named = created(disk, &file(place, name));
+            let made = disk.create_file(&file(place, name), text.as_bytes());
+            made.map_or(vec![], |()| named)
+        }
+        Outside::Move(from, to) => rename(existing(disk, PLACES[from]), folder(to)),
+        Outside::Swap(a, b) => {
+            let lower = |place: usize| p(&PLACES[place].to_lowercase());
+            let nested = lower(a).contains(&lower(b)) || lower(b).contains(&lower(a));
+            let (a, b) = (existing(disk, PLACES[a]), existing(disk, PLACES[b]));
+            let there = |f: &RelPath| disk.stat(f).unwrap().is_some();
+            if nested || !there(&a) || !there(&b) {
+                return vec![];
+            }
+            disk.rename(&a, &p("swap")).unwrap();
+            disk.rename(&b, &a).unwrap();
+            disk.rename(&p("swap"), &b).unwrap();
+            vec![a, b, p("swap")]
+        }
+        Outside::Trash(place) => {
+            let _ = disk.trash(&folder(place));
+            vec![folder(place)]
+        }
+        Outside::MoveFile(from, name, to) => rename(file(from, name), file(to, name)),
+        Outside::TrashFile(place, name) => {
+            let _ = disk.trash(&file(place, name));
+            vec![file(place, name)]
+        }
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(1500))]
+    #[test]
+    fn following_changes_equals_starting_over(
+        batches in proptest::collection::vec(proptest::collection::vec(outside(), 1..5), 1..6),
+    ) {
+        let t = test(&[("hub.md", "[[r.docx]]\n[[n]]\n[[c/n]]\n[t](a/c/r.docx)\n[t](a/c)\n![[p.png]]")]);
+        let mut size = 0;
+        for batch in &batches {
+            let mut named = Vec::new();
+            for change in batch {
+                size += 1;
+                named.extend(apply(&t.disk, change, size));
+            }
+            named.sort();
+            named.dedup();
+            t.disk.report(Change::Paths(named));
+
+            let fresh = open(t.disk.copy(), Arc::default());
+            prop_assert_eq!(t.vault.tree(), fresh.vault.tree());
+            let files = t.disk.files();
+            prop_assert_eq!(targets(&t.vault, &files), targets(&fresh.vault, &files));
+        }
+    }
+}
+
+/// The same with a real folder, and whatever macOS really reports.
+#[test]
+fn folder_changes_on_disk_are_followed() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let at = |path: &str| root.join(path);
+    std::fs::create_dir_all(at("old/deep")).unwrap();
+    std::fs::write(at("old/deep/a.md"), "[[r.docx]]").unwrap();
+    let load = || {
+        let disk = DiskStorage::open(&root, &dir.path().join("data")).unwrap();
+        let journal = Box::new(MemoryJournal::default());
+        let vault = Vault::new(Arc::new(disk), journal, Box::new(|_| {}));
+        vault.load().unwrap();
+        vault
+    };
+    let vault = load();
+    std::thread::sleep(Duration::from_millis(300));
+
+    let follow = |change: &dyn Fn()| {
+        change();
+        let fresh = load();
+        let state = |v: &Vault| (v.tree(), v.quick_open("r.docx"));
+        let end = Instant::now() + Duration::from_secs(10);
+        while state(&vault) != state(&fresh) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(state(&vault), state(&fresh));
+    };
+    follow(&|| {
+        std::fs::create_dir_all(at("new/folder")).unwrap();
+        std::fs::write(at("new/folder/r.docx"), "").unwrap();
+        std::fs::write(at("new/folder/b.md"), "").unwrap();
+    });
+    follow(&|| std::fs::rename(at("old"), at("new/moved")).unwrap());
+    follow(&|| std::fs::rename(at("new"), at("New")).unwrap());
+    follow(&|| std::fs::rename(at("New/folder"), dir.path().join("outside")).unwrap());
+    follow(&|| std::fs::remove_dir_all(at("New")).unwrap());
+    assert_eq!(vault.tree(), []);
 }

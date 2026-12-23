@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::{
-    ChangeHandler, ContentHash, Error, FileContent, FileEntry, ReadMode, RelPath, Result,
+    ChangeHandler, ContentHash, Error, FileContent, FileEntry, Listing, ReadMode, RelPath, Result,
     SaveOutcome, Storage, WatchGuard,
 };
 
@@ -9,8 +9,8 @@ use crate::{
 pub struct ReadOnlyStorage(pub Arc<dyn Storage>);
 
 impl Storage for ReadOnlyStorage {
-    fn scan(&self) -> Result<Vec<FileEntry>> {
-        self.0.scan()
+    fn list(&self, folder: Option<&RelPath>) -> Result<Listing> {
+        self.0.list(folder)
     }
     fn stat(&self, path: &RelPath) -> Result<Option<FileEntry>> {
         self.0.stat(path)

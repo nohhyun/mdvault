@@ -90,6 +90,16 @@ pub struct FileEntry {
     pub downloaded: bool,
 }
 
+/// What a folder holds directly, hidden items aside.
+#[derive(Debug, Default)]
+pub struct Listing {
+    /// Folders, and files of the kinds mdvault can show.
+    pub entries: Vec<FileEntry>,
+    /// Names of all other files. Asking for more than their names is what makes listing a
+    /// large folder slow. `stat` tells which of them count as files of the vault.
+    pub others: Vec<String>,
+}
+
 /// Identifies the exact bytes of a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ContentHash([u8; 32]);
@@ -162,8 +172,8 @@ pub type ChangeHandler = Box<dyn Fn(Change) + Send + Sync>;
 pub struct WatchGuard(#[allow(dead_code)] Box<dyn Any + Send + Sync>);
 
 pub trait Storage: Send + Sync {
-    /// Every visible file and folder. Never downloads anything.
-    fn scan(&self) -> Result<Vec<FileEntry>>;
+    /// The content of one folder, or of the vault's top level. Never downloads anything.
+    fn list(&self, folder: Option<&RelPath>) -> Result<Listing>;
     /// One entry, or `None` if it doesn't exist. Never downloads anything.
     /// The entry's path has the spelling used on disk, which can differ in case from `path`.
     fn stat(&self, path: &RelPath) -> Result<Option<FileEntry>>;

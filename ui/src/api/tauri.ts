@@ -50,6 +50,7 @@ function api(info: VaultInfo, onEvent: Api["onEvent"]): Api {
     onEvent,
     saveSession: (session) => call("save_session", { session }),
     tree: () => call("tree"),
+    otherFiles: (folder) => call("other_files", { folder }),
     readNote: (note) => call("read_note", { note }),
     saveNote: (note, text, format, base) => call("save_note", { note, text, format, base }),
     createNote: (note, text) => call("create_note", { note, text }),

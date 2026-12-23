@@ -78,20 +78,20 @@ fn contract(s: &dyn Storage) {
     assert_eq!(s.stat(&p("b.md")).unwrap().unwrap().path, p("B.md"));
     s.rename(&p("dir"), &p("new/place")).unwrap();
 
-    let mut found: Vec<_> = s
-        .scan()
-        .unwrap()
-        .into_iter()
-        .map(|e| (e.path.to_string(), e.kind))
-        .collect();
-    found.sort_by(|a, b| a.0.cmp(&b.0));
-    let expected = [
-        ("B.md", FileKind::Markdown),
-        ("new", FileKind::Folder),
-        ("new/place", FileKind::Folder),
-        ("new/place/a.md", FileKind::Markdown),
-    ];
-    assert_eq!(found, expected.map(|(path, kind)| (path.to_string(), kind)));
+    s.create_file(&p("new/c.docx"), b"c").unwrap();
+    let list = |folder: Option<&str>| {
+        let mut found = s.list(folder.map(p).as_ref()).unwrap();
+        found.entries.sort_by(|a, b| a.path.cmp(&b.path));
+        let entries = found.entries.into_iter();
+        let entries: Vec<_> = entries.map(|e| (e.path.to_string(), e.kind)).collect();
+        (entries, found.others)
+    };
+    let expected = [("B.md", FileKind::Markdown), ("new", FileKind::Folder)];
+    let expected = expected.map(|(path, kind)| (path.to_string(), kind));
+    assert_eq!(list(None), (expected.to_vec(), vec![]));
+    let place = ("new/place".to_string(), FileKind::Folder);
+    assert_eq!(list(Some("new")), (vec![place], vec!["c.docx".into()]));
+    assert!(matches!(s.list(Some(&p("gone"))), Err(Error::NotFound(_))));
     assert_eq!(
         s.read(&p("new/place/a.md"), ReadMode::LocalOnly)
             .unwrap()
@@ -140,6 +140,7 @@ fn links_leading_outside_are_refused() {
     symlink(outside.join("secret.md"), v.root.join("file.md")).unwrap();
     fs::write(v.root.join("real.md"), "real").unwrap();
     symlink(v.root.join("real.md"), v.root.join("inside.md")).unwrap();
+    symlink(outside.join("secret.md"), v.root.join("file.docx")).unwrap();
 
     let s = &v.storage;
     let hash = ContentHash::of(b"secret");
@@ -174,13 +175,17 @@ fn links_leading_outside_are_refused() {
     assert_eq!(fs::read_dir(&outside).unwrap().count(), 1);
 
     let mut names: Vec<_> = s
-        .scan()
+        .list(None)
         .unwrap()
+        .entries
         .into_iter()
         .map(|e| e.path.to_string())
         .collect();
     names.sort();
     assert_eq!(names, ["inside.md", "real.md"]);
+    // Of other files only the name is looked at. `stat` leaves out those that lead outside.
+    assert_eq!(s.stat(&p("file.docx")).unwrap(), None);
+    assert!(s.list(Some(&p("folder"))).is_err());
 
     // Saving through a link inside the vault updates the real file and keeps the link.
     let saved = s
