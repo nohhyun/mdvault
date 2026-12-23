@@ -147,6 +147,39 @@
     await until("two again", () => $(".preview a.internal"));
     return `${Math.round(first)} px from the top, ${height} px high`;
   });
+  await step("the place stays inside a long table at the end", async () => {
+    const nodes = Array.from({ length: 12 }, (_, i) => `  t${i} --> t${i + 1}`).join("\n");
+    const rows = Array.from({ length: 150 }, (_, i) => `| Row ${i} | $\\frac{${i}}{x^2}$ |`).join("\n");
+    await invoke("create_note", { vaultId, note: "smoke/table.md", text: `# Table\n\n\`\`\`mermaid\nflowchart TD\n${nodes}\n\`\`\`\n\n| A | B |\n|--|--|\n${rows}\n` });
+    await until("listed", async () => (await invoke("tree", { vaultId })).some((e) => e.path === "smoke/table.md"));
+    const place = () => {
+      const edge = $(".preview").getBoundingClientRect().top;
+      const row = [...document.querySelectorAll(".preview tr")].find((tr) => tr.getBoundingClientRect().bottom > edge + 1);
+      return Number(/\d+/.exec(row.textContent)?.[0] ?? -1) - (row.getBoundingClientRect().top - edge) / row.offsetHeight;
+    };
+    // Scrolls before the diagram above is drawn.
+    let start;
+    new MutationObserver((_, observer) => {
+      if (document.querySelectorAll(".preview tr").length < 150) return;
+      observer.disconnect();
+      if ($(".preview svg")) return;
+      $(".preview").scrollTop = $(".preview").scrollHeight / 2;
+      start = place();
+    }).observe($("#app"), { childList: true, subtree: true });
+    await goTo("table");
+    await until("drawing", () => $(".preview .diagram svg"));
+    const drawn = place();
+    // With another note in the vault, this one is rendered again.
+    for (let i = 0; i < 5; i++) {
+      await invoke("create_note", { vaultId, note: `smoke/another-${i}.md`, text: "" });
+      await wait(400);
+    }
+    const all = `row ${start?.toFixed(1)} -> ${drawn.toFixed(1)} -> ${place().toFixed(1)}`;
+    if (!(Math.abs(start - drawn) < 0.1 && Math.abs(place() - drawn) < 0.1)) throw new Error(all);
+    await goTo("two");
+    await until("two again", () => $(".preview a.internal"));
+    return all;
+  });
   await step("link opens a note", async () => {
     $(".preview a.internal").click();
     await until("one", () => $('.tab[aria-selected="true"]').textContent.includes("one"));
