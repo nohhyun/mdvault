@@ -13,19 +13,22 @@ import { type Part, toWord } from "./word";
 export async function exportNote(api: Api, doc: Doc, format: ExportFormat): Promise<void> {
   const name = title(doc.path);
   let failed: string[] = [];
+  let note: HTMLElement;
   let done: Exported | null;
   if (format === "pdf") {
-    await layOut(api, doc);
+    note = await layOut(api, doc);
     done = await api.exportPdf(name);
   } else {
-    const note = await finishedNote(api, doc);
+    note = await finishedNote(api, doc);
     const loaded = await loadPictures(note);
     failed = loaded.failed;
-    done = await api.exportFiles(format, name, convert(note, name, format, loaded.pictures));
+    done = await api.exportFiles(format, name, await convert(note, name, format, loaded.pictures));
   }
   if (!done) return;
+  const mistakes = [...note.querySelectorAll<HTMLElement>("[data-problem]")].map((el) => el.dataset.problem);
   const problems = [
     failed.length > 0 ? `These images couldn't be read: ${failed.join(", ")}.` : "",
+    mistakes.length > 0 ? `Left as written, because of a mistake: ${mistakes.slice(0, 3).join("; ")}${mistakes.length > 3 ? `; and ${mistakes.length - 3} more` : ""}.` : "",
     done.missing.length > 0 ? `The fonts don't have these characters, so they're left out: ${done.missing.join(" ")}` : "",
   ].filter(Boolean).join(" ");
   notice(`Exported ${done.name}. ${problems}`.trim(), {
@@ -33,8 +36,8 @@ export async function exportNote(api: Api, doc: Doc, format: ExportFormat): Prom
   });
 }
 
-function convert(note: HTMLElement, name: string, format: ExportFormat, pictures: Awaited<ReturnType<typeof loadPictures>>["pictures"]): Part[] {
-  if (format === "html") return [{ name: "page.html", text: toHtml(note, name, pictures) }];
+async function convert(note: HTMLElement, name: string, format: ExportFormat, pictures: Awaited<ReturnType<typeof loadPictures>>["pictures"]): Promise<Part[]> {
+  if (format === "html") return [{ name: "page.html", text: await toHtml(note, name, pictures) }];
   const blocks = readNote(note, pictures);
   if (format === "word") return toWord(blocks, name);
   const latex = toLatex(blocks);

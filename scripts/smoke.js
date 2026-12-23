@@ -108,6 +108,36 @@
     await until("two again", () => $(".preview a.internal"));
     return all;
   });
+  const loaded = () => document.querySelector('link[href*="katex"]') || [...document.fonts].some((f) => f.family.includes("KaTeX"));
+  await step("nothing for math is loaded without math", () => {
+    if (loaded()) throw new Error("KaTeX is there");
+  });
+  await step("formulas are typeset, and the place stays", async () => {
+    const text = Array.from({ length: 80 }, (_, i) => `Paragraph ${i} costs $5-$10\n\n$$\\sum_{n=0}^{${i}} \\frac{x^n}{n!}$$`).join("\n\n");
+    await invoke("create_note", { vaultId, note: "smoke/math.md", text: `${text}\n\n$\\nope$\n` });
+    await until("listed", async () => (await invoke("search", { vaultId, query: "Paragraph 60 costs" }))?.notes.length > 0);
+    key("f", { shiftKey: true });
+    const field = await until("search", () => $(".search input"));
+    field.value = "Paragraph 60 costs";
+    field.dispatchEvent(new Event("input"));
+    (await until("result", () => $(".result mark") && $(".result"))).click();
+    await until("typeset", () => document.querySelectorAll(".preview .katex-display").length === 80);
+    const wanted = () => [...document.querySelectorAll(".preview p")].find((p) => p.textContent.startsWith("Paragraph 60")).getBoundingClientRect().top - $(".preview").getBoundingClientRect().top;
+    await wait(200);
+    const first = wanted();
+    const height = $(".preview").scrollHeight;
+    if (!loaded()) throw new Error("the step before this can't tell whether KaTeX is loaded");
+    // With another note in the vault, this one is rendered again.
+    await invoke("create_note", { vaultId, note: "smoke/other.md", text: "" });
+    await wait(500);
+    if (Math.abs(first) > 30 || Math.abs(wanted() - first) > 1) throw new Error(`${first} -> ${wanted()}`);
+    if (![...document.fonts].some((f) => f.family.includes("KaTeX_Main") && f.status === "loaded")) throw new Error("no fonts");
+    if (!getComputedStyle($("[data-problem]"), "::after").content.includes("Undefined control sequence")) throw new Error("no message");
+    if (document.querySelectorAll(".preview .math").length !== 81) throw new Error("amounts are formulas");
+    await goTo("two");
+    await until("two again", () => $(".preview a.internal"));
+    return `${Math.round(first)} px from the top, ${height} px high`;
+  });
   await step("link opens a note", async () => {
     $(".preview a.internal").click();
     await until("one", () => $('.tab[aria-selected="true"]').textContent.includes("one"));

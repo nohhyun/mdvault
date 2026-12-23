@@ -135,6 +135,8 @@ aside { background: var(--side); display: flex; flex-direction: column; min-heig
 .preview li > input[type="checkbox"] { margin: 0 0.5em 0 -1.4em; }
 .preview .footnote-definition { display: flex; gap: 8px; font-size: 0.9em; color: var(--soft); }
 .preview .footnote-definition p { margin: 0 0 0.5em; }
+.preview .katex-display { overflow-x: auto; overflow-y: hidden; }
+.preview [data-problem]::after { content: " " attr(data-problem); color: var(--bad); font-size: 0.85em; }
 .tok-keyword { color: var(--hl-keyword); }
 .tok-string, .tok-string2 { color: var(--hl-string); }
 .tok-number, .tok-bool, .tok-atom { color: var(--hl-number); }
@@ -207,6 +209,9 @@ dialog.switcher { margin-top: 12vh; width: 560px; padding: 10px; }
   .sheet pre { font: 8.6pt/1.45 Menlo, monospace; background: #f5f5f3; -webkit-print-color-adjust: exact; print-color-adjust: exact; padding: 0.8em 1em; border-radius: 3pt; white-space: pre-wrap; text-align: left; -webkit-hyphens: none; hyphens: none; }
   .sheet code { font: 0.84em Menlo, monospace; }
   .sheet pre code { font: inherit; }
+  /* Nothing can be scrolled on paper, so a long formula goes on in the next line. */
+  .sheet .katex-display > .katex { white-space: normal; }
+  .sheet .katex-display { break-inside: avoid; }
   .sheet hr { border: 0; border-top: 0.5pt solid #888; margin: 2em 30%; }
   .sheet .footnote-definition { display: flex; gap: 0.6em; font-size: 9pt; }
   .sheet .footnote-definition p { margin: 0 0 0.4em; }

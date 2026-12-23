@@ -100,7 +100,7 @@ it("Word: well-formed, with everything in it", () => {
   expect(word('<ol start="3"><li>c</li></ol>', "word/numbering.xml")).toContain('<w:lvl w:ilvl="0"><w:start w:val="3"/><w:numFmt w:val="decimal"/>');
 });
 
-it("code is monospaced and colored in every format", () => {
+it("code is monospaced and colored in every format", async () => {
   const html = '<p>use <code>x</code></p><pre><code class="language-js"><span class="tok-keyword">const</span> a</code></pre>';
   expect(latex(html)).toContain("use \\texttt{x}");
   expect(latex(html)).toContain("\\codekeyword{const} a");
@@ -109,13 +109,13 @@ it("code is monospaced and colored in every format", () => {
   expect(xml).toMatch(/w:val="Code".*w:color w:val="8B3A8F"\/><\/w:rPr><w:t [^>]*>const</);
   expect(word(html, "word/styles.xml")).toMatch(/w:styleId="Code".*?w:ascii="Courier New"/);
   const { note, pictures } = read(html);
-  expect(toHtml(note, "n", pictures)).toMatch(/code \{ font-family: ui-monospace.*monospace;/);
-  expect(toHtml(note, "n", pictures)).toContain('<span class="tok-keyword">const</span>');
+  expect(await toHtml(note, "n", pictures)).toMatch(/code \{ font-family: ui-monospace.*monospace;/);
+  expect(await toHtml(note, "n", pictures)).toContain('<span class="tok-keyword">const</span>');
 });
 
-it("web page: one file, without anything of the app's", () => {
+it("web page: one file, without anything of the app's", async () => {
   const { note, pictures } = read('<div data-line="1"><h1 id="md-a">A <em>b</em></h1></div><div data-line="2"><p><img src="vault://localhost/1/x.png" alt="p"></p></div>');
-  const page = toHtml(note, "file", pictures);
+  const page = await toHtml(note, "file", pictures);
   expect(page).toContain("<title>A b</title>");
   expect(page).toMatch(/src="data:image\/png;base64,UElD".* width="1000"/);
   expect(page).not.toMatch(/vault:|data-line|<div>/);

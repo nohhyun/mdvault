@@ -16,6 +16,9 @@ def expect(what, problems):
     failed |= bool(problems)
 
 plain = lambda s: "".join(c for c in unicodedata.normalize("NFKC", s) if c.isalnum()).lower()
+# Formulas are checked by themselves.
+formulas = note[note.index("## Formulas"):note.index("## The table")]
+note = note.replace(formulas, "")
 # What a reader sees: without addresses, languages, and names of images.
 seen = re.sub(r"```\w+|\]\([^)]*\)|!\[[^\]]*|\[\^k\]:?", " ", note)
 wanted = sorted({plain(w) for w in re.split(r"[\s|/`]+", seen)} - {""})
@@ -31,7 +34,11 @@ page = open(file["html"]).read()
 expect("web page: no words are missing", missing(html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"</?(em|strong|del|span|code)[^>]*>", "", page.split("<body>")[1])))))
 images = [base64.b64decode(d) for d in re.findall(r'src="data:image/\w+;base64,([^"]+)', page)]
 expect("web page: images are inside", [] if len(images) == 4 and all(png(i) for i in images) else [len(images)])
-expect("web page: needs nothing else", re.findall(r'(?:src|srcset)="(?!data:)[^"]*|<script|<link|url\([^)]*|vault:|data-path[^>]*', page))
+expect("web page: needs nothing else", re.findall(r'(?:src|srcset)="(?!data:)[^"]*|<script|<link|url\((?!data:)[^)]*|vault:|data-path[^>]*', page))
+
+expect("web page: formulas are typeset, with their fonts", [] if (page.count('class="katex"'), page.count("url(data:font/woff2")) == (10, 20) else
+       [(page.count('class="katex"'), page.count("url(data:font/woff2"))])
+expect("web page: a mistake stays as written, amounts aren't formulas", [t for t in [r"$\nope{1}$", "but $5-$10 or US$5 and US$6."] if t not in page])
 
 # ---- Word
 z = zipfile.ZipFile(file["word"])
@@ -44,6 +51,8 @@ expect("Word: the package is sound", bad + ([z.testzip()] if z.testzip() else []
 document = xml.fromstring(z.read("word/document.xml"))
 words = lambda root: "\n".join("".join(t.text or "" if t.tag == W + "t" else " " for t in p.iter() if t.tag in (W + "t", W + "br")) for p in root.iter(W + "p"))
 expect("Word: no words are missing", missing(words(document) + words(xml.fromstring(z.read("word/footnotes.xml")))))
+source = [r"$\frac{a}{b}$", r"$\nope{1}$", "$$ \\begin{aligned} f(x)", "$|v|$", "$5-$10"]
+expect("Word: formulas are kept as written", [t for t in source if t not in words(document)])
 links = {r.get("Id"): r.get("Target") for r in xml.fromstring(z.read("word/_rels/document.xml.rels"))}
 used = re.findall(rb'r:(?:id|embed)="([^"]+)', z.read("word/document.xml"))
 expect("Word: everything it refers to exists", [u for u in used if u.decode() not in links]
@@ -69,11 +78,15 @@ for name in ["pdf", "latexpdf"]:
     expect(f"{name}: nothing runs off the page", [(i + 1, p["left"], p["right"], p["bottom"]) for i, p in enumerate(pdf["pages"])
                                                   if min(p["left"], p["right"]) < edge or p["bottom"] < 15])
     expect(f"{name}: code is monospaced", [f for f in pdf["fonts"].items() if not f[1] or any(not x.startswith("Menlo") for x in f[1])])
+    if name == "pdf":
+        expect("pdf: formulas are typeset", [t for t in ["velocityword", "∑", r"$\nope{1}$"] if t not in text]
+               + ([] if b"+KaTeX_Main" in open(file[name], "rb").read() else ["no KaTeX fonts"]))
 # 1.2 inches, except that punctuation may hang out a little.
 expect("latexpdf: text stays inside the margins", [(i + 1, p["left"], p["right"]) for i, p in enumerate(pdf["pages"]) if min(p["left"], p["right"]) < 82])
 
 # ---- LaTeX source, with only what was exported
 source = file["latex"]
+expect("latex: formulas are kept as written", [] if r"\$\textbackslash{}frac\{a\}\{b\}\$" in open(source).read() else ["missing"])
 expect("latex: images are next to it", [] if len(glob.glob(f"{work}/out/latex-export-images/*.*")) >= 4 else ["missing"])
 run = subprocess.run(["/Library/TeX/texbin/xelatex", "-interaction=nonstopmode", "-halt-on-error", "-output-directory", work, os.path.basename(source)],
                      cwd=f"{work}/out", capture_output=True, text=True, errors="replace")
@@ -81,4 +94,7 @@ log = open(f"{work}/latex-export.log", errors="replace").read()
 expect("latex: typesets as it is", [] if run.returncode == 0 else re.findall(r"^! .*", log, re.M))
 expect("latex: no character is left out", sorted(set(re.findall(r"Missing character.*", log))))
 expect("latex: nothing sticks out", [x for x in re.findall(r"Overfull \\hbox \((\d+)\.", log) if int(x) > 5])
+
+report = open(f"{work}/vault/report.md").read().splitlines()
+expect("a mistake is reported after each export", [r for r in report if "Undefined control sequence: \\nope" not in r])
 sys.exit(failed)

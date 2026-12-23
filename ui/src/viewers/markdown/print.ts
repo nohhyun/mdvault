@@ -17,7 +17,7 @@ export async function printNote(api: Api, doc: Doc): Promise<void> {
  * the next one: the print panel lays it out again whenever the paper or scale changes, and
  * doesn't say when it's done.
  */
-export async function layOut(api: Api, doc: Doc): Promise<void> {
+export async function layOut(api: Api, doc: Doc): Promise<HTMLElement> {
   const sheet = await finishedNote(api, doc);
   sheet.className = "sheet";
   // Hyphenation needs a language. Korean isn't hyphenated.
@@ -27,6 +27,7 @@ export async function layOut(api: Api, doc: Doc): Promise<void> {
   document.body.append(sheet);
   const images = [...sheet.querySelectorAll("img")].map((img) => img.decode().catch(() => {}));
   await Promise.race([Promise.all(images), new Promise((done) => setTimeout(done, IMAGE_WAIT))]);
+  return sheet;
 }
 
 /** WebKit may leave a heading alone at the bottom of a page, so it's tied to what follows. */

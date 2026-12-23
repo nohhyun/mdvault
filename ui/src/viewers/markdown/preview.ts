@@ -3,6 +3,7 @@ import type { Doc } from "../../documents";
 import { debounce, h } from "../../dom";
 import { type AppContext, parseLocation } from "../../workbench";
 import { highlight } from "./highlight";
+import { typeset } from "./math";
 
 /** The rendered note. The HTML comes from the core, already sanitized. */
 export class Preview {
@@ -48,14 +49,39 @@ export class Preview {
       if (turn !== this.#turn) return;
       const top = this.el.scrollTop;
       this.body.innerHTML = html;
-      this.#quietly(() => (this.el.scrollTop = top));
-      if (this.#wanted !== null) this.scrollTo(this.#wanted);
+      const wanted = this.#wanted;
+      const place = () => (wanted === null ? this.#quietly(() => (this.el.scrollTop = top)) : this.scrollTo(wanted));
+      place();
       this.#wanted = null;
       this.onRendered();
       void highlight(this.body, () => turn === this.#turn, () => this.onRendered());
+      void typeset(this.body, ...this.#inPlace(turn, place));
     } catch (e) {
       this.body.replaceChildren(h("p.empty", {}, describe(e)));
     }
+  }
+
+  /** `wanted` and `changed` for a step that changes the height of blocks. It asks right before each
+   *  change and tells right after. Until the reader scrolls, `place` finds the place again. From then
+   *  on, whatever is at the top of the window stays there. */
+  #inPlace(turn: number, place: () => void): [wanted: () => boolean, changed: () => void] {
+    let settled = this.el.scrollTop;
+    let moved = false;
+    let top: Element | undefined;
+    let before = 0;
+    const y = () => top?.getBoundingClientRect().top ?? 0;
+    return [() => {
+      moved ||= this.el.scrollTop !== settled;
+      const edge = this.el.getBoundingClientRect().top;
+      top = [...this.body.querySelectorAll("[data-line], tr")].findLast((el) => el.getBoundingClientRect().top <= edge);
+      before = y();
+      return turn === this.#turn;
+    }, () => {
+      if (moved) this.#quietly(() => (this.el.scrollTop += y() - before));
+      else place();
+      settled = this.el.scrollTop;
+      this.onRendered();
+    }];
   }
 
   async #click(e: MouseEvent): Promise<void> {

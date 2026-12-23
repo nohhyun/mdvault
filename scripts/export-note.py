@@ -16,6 +16,11 @@ out = ["# Export & Test: 100% of_it #1\n", text(90) + "\n", "![A picture](pic.pn
     "```python\ndef total(items):\n    \"\"\"Adds up ✅ \\end{codeblock} %.\"\"\"\n\n    return sum(price for _, price in items)  # " + "wide " * 25 + "\n```\n",
     "```\n├── src\n│   └── main.rs   → 여행\n└── README\n```\n",
     "```\n┌" + "─" * 105 + "┐\n│ " + "wide diagram".ljust(104) + "│\n└" + "─" * 105 + "┘\n```\n",
+    # The test looks at this section by itself, up to the next heading.
+    "## Formulas with $E = mc^2$\n", r"Inline $\frac{a}{b}$, $\text{velocityword} \le 5$ and a mistake $\nope{1}$, but $5-$10 or US$5 and US$6." + "\n",
+    "$$\n\\begin{aligned}\nf(x) &= \\sum_{n=0}^{\\infty} \\frac{x^n}{n!} \\\\\n     &= \\int_0^1 \\sqrt{x^2 + 1}\\,dx\n\\end{aligned}\n$$\n",
+    "$$" + " + ".join(f"a_{{{i}}} x^{{{i}}}" for i in range(40)) + "$$\n",
+    "- item $x_i$\n\n  $$\\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}$$\n\n| Rule | Formula |\n|--|--|\n| norm | $\\|v\\|$ |\n\n> Quoted $y$[^m]\n\n[^m]: Footnote $z^2$.\n",
     "## The table\n", "| Name | Nights | Price | Notes |\n|:--|--:|:-:|:--|\n" + "\n".join(
         f"| row{i}x | {i} | ${i * 37:,} | {text(4 + i % 17)} |" for i in range(60)) + "\n",
     "| School | Admit | " + " | ".join("CS CompE EE ME Aero Civil Chem EBME Math Physics Arch Design".split()) + " |\n" + "|--" * 14 + "|\n"
