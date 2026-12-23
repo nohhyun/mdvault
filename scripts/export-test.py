@@ -17,7 +17,8 @@ def expect(what, problems):
 
 plain = lambda s: "".join(c for c in unicodedata.normalize("NFKC", s) if c.isalnum()).lower()
 # What a reader sees: without addresses, languages, and names of images.
-seen = re.sub(r"```\w+|\]\([^)]*\)|!\[[^\]]*|\[\^k\]:?", " ", note)
+seen = re.sub(r"```mermaid\nflowchart.*?```", " ", note, flags=re.S)  # Drawn, so not text in every format.
+seen = re.sub(r"```\w+|\]\([^)]*\)|!\[[^\]]*|\[\^k\]:?", " ", seen)
 wanted = sorted({plain(w) for w in re.split(r"[\s|/`]+", seen)} - {""})
 def missing(text):
     text = plain(text)
@@ -31,6 +32,9 @@ page = open(file["html"]).read()
 expect("web page: no words are missing", missing(html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"</?(em|strong|del|span|code)[^>]*>", "", page.split("<body>")[1])))))
 images = [base64.b64decode(d) for d in re.findall(r'src="data:image/\w+;base64,([^"]+)', page)]
 expect("web page: images are inside", [] if len(images) == 4 and all(png(i) for i in images) else [len(images)])
+drawings = re.findall(r"<svg.*?</svg>", page, re.S)
+expect("web page: diagrams are drawn", [] if len(drawings) == 2 and "여행" in drawings[0] else [len(drawings)])
+expect("web page: diagrams are only shapes and text", re.findall(r"<(?:a|image|style|script|foreignObject|animate)\b|\son\w+=|href", "".join(drawings)))
 expect("web page: needs nothing else", re.findall(r'(?:src|srcset)="(?!data:)[^"]*|<script|<link|url\([^)]*|vault:|data-path[^>]*', page))
 
 # ---- Word
@@ -48,6 +52,8 @@ links = {r.get("Id"): r.get("Target") for r in xml.fromstring(z.read("word/_rels
 used = re.findall(rb'r:(?:id|embed)="([^"]+)', z.read("word/document.xml"))
 expect("Word: everything it refers to exists", [u for u in used if u.decode() not in links]
        + [t for t in links.values() if not t.startswith("http") and f"word/{t}" not in z.namelist()])
+sizes = [png(z.read(n)) for n in z.namelist() if n.startswith("word/media/")]
+expect("Word: diagrams are sharp images", [] if len([s for s in sizes if s and max(s) > 1200]) >= 2 else sizes)
 opened = subprocess.run(["textutil", "-convert", "txt", "-stdout", file["word"]], capture_output=True, text=True)
 expect("Word: macOS can open it", [w for w in missing(opened.stdout.replace("\u2028", " ")) if w not in {"footnote", "style"}] if opened.returncode == 0 else [opened.stderr])
 
@@ -63,7 +69,7 @@ for name in ["pdf", "latexpdf"]:
     # Words may be hyphenated.
     expect(f"{name}: no words are missing, {len(pdf['pages'])} pages", missing(re.sub(r"[-\u00ad\u2010]\n", "", text)))
     expect(f"{name}: no heading is alone at the bottom of a page",
-           [(i + 1, p["last"]) for i, p in enumerate(pdf["pages"]) if re.match(r"(Section|Heading) \d+$|The table$|Lists$", p["last"].strip())])
+           [(i + 1, p["last"]) for i, p in enumerate(pdf["pages"]) if re.match(r"(Section|Heading) \d+$|The table$|Lists$|Diagrams$", p["last"].strip())])
     # The page header and footer are 18 points from the edge when printed.
     edge = 40 if name == "latexpdf" else 17
     expect(f"{name}: nothing runs off the page", [(i + 1, p["left"], p["right"], p["bottom"]) for i, p in enumerate(pdf["pages"])
@@ -74,7 +80,7 @@ expect("latexpdf: text stays inside the margins", [(i + 1, p["left"], p["right"]
 
 # ---- LaTeX source, with only what was exported
 source = file["latex"]
-expect("latex: images are next to it", [] if len(glob.glob(f"{work}/out/latex-export-images/*.*")) >= 4 else ["missing"])
+expect("latex: images are next to it", [] if len(glob.glob(f"{work}/out/latex-export-images/*.*")) >= 6 else ["missing"])
 run = subprocess.run(["/Library/TeX/texbin/xelatex", "-interaction=nonstopmode", "-halt-on-error", "-output-directory", work, os.path.basename(source)],
                      cwd=f"{work}/out", capture_output=True, text=True, errors="replace")
 log = open(f"{work}/latex-export.log", errors="replace").read()

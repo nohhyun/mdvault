@@ -16,6 +16,9 @@ h4, h5, h6 { font-size: 1em; }
 body > :first-child { margin-top: 0; }
 a { color: var(--link); }
 img { max-width: 100%; border-radius: 6px; }
+/* Always in light colors. */
+.diagram { all: initial; display: block; margin: 1.6em 0; padding: 12px; border-radius: 8px; background: #fff; }
+.diagram svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
 blockquote { margin: 1.4em 0; padding: 0 1.1em; border-left: 3px solid var(--line); color: var(--soft); }
 table { display: block; overflow-x: auto; border-collapse: collapse; margin: 1.4em 0; font-size: 0.93em; }
 th, td { padding: 0.5em 0.8em; border-bottom: 1px solid var(--line); vertical-align: top; }

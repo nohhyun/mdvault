@@ -1,3 +1,5 @@
+import { h } from "../../../dom";
+
 /** An image as it goes into an exported file. */
 export interface Picture {
   name: string;
@@ -13,6 +15,18 @@ export type Pictures = Map<HTMLImageElement, Picture>;
 
 /** Enough for a full page at 300 dots per inch. */
 const LARGEST = 2400;
+
+/** Word and LaTeX can't hold a drawing, so each diagram becomes an image like any other. */
+export function diagramsToImages(note: HTMLElement): void {
+  for (const svg of note.querySelectorAll<SVGElement>(".diagram > svg")) {
+    // It only has a size on a page.
+    const [, , width, height] = svg.getAttribute("viewBox")!.split(" ");
+    svg.setAttribute("width", width!);
+    svg.setAttribute("height", height!);
+    const src = URL.createObjectURL(new Blob([svg.outerHTML], { type: "image/svg+xml" }));
+    svg.replaceWith(h("img", { src, alt: "Diagram" }));
+  }
+}
 
 /**
  * Draws each image again, so that every format gets a PNG or JPEG the right way up, whatever the
@@ -50,7 +64,8 @@ async function draw(src: string, name: string): Promise<Picture> {
   const height = image.naturalHeight || 400;
   const longest = Math.max(width, height);
   // A drawing stays sharp at any size.
-  const scale = /\.svg$/i.test(src) ? Math.max(1, Math.min(4, LARGEST / longest)) : Math.min(1, LARGEST / longest);
+  const drawing = /\.svg$|^blob:/i.test(src);
+  const scale = Math.min(drawing ? 4 : 1, LARGEST / longest);
   const photo = /\.(jpe?g|hei[cf]|avif)$/i.test(src);
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(width * scale));

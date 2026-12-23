@@ -57,6 +57,15 @@
     if (!$(".blocked-image") || document.querySelectorAll(".preview img").length !== 1) throw new Error("not blocked");
   });
   await step("code is highlighted", () => until("keyword", () => $(".preview .tok-keyword")?.textContent === "const"));
+  await step("diagrams are drawn", async () => {
+    await invoke("create_note", { vaultId, note: "smoke/drawn.md", text: "# Drawn\n\n```mermaid\nflowchart LR\n  A[여행] --> B\n```\n\n```mermaid\nflowchart LR\n  A[oops\n```\n" });
+    await until("listed", async () => (await invoke("tree", { vaultId })).some((e) => e.path === "smoke/drawn.md"));
+    await goTo("drawn");
+    await until("drawing", () => $(".preview .diagram svg")?.textContent.includes("여행"));
+    await until("mistake", () => $(".preview pre[data-problem]")?.textContent.includes("A[oops"));
+    await goTo("two");
+    await until("two again", () => $(".preview .tok-keyword"));
+  });
   await step("find in the formatted note", async () => {
     key("f");
     const field = $(".find input");

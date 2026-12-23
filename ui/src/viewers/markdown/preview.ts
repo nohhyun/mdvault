@@ -2,6 +2,7 @@ import { describe } from "../../api";
 import type { Doc } from "../../documents";
 import { debounce, h } from "../../dom";
 import { type AppContext, parseLocation } from "../../workbench";
+import { diagrams } from "./diagrams";
 import { highlight } from "./highlight";
 
 /** The rendered note. The HTML comes from the core, already sanitized. */
@@ -18,11 +19,15 @@ export class Preview {
   /** A place to go once the note has been rendered. */
   #wanted: number | null = null;
   #later = debounce(150, () => void this.#render());
+  #dark = matchMedia("(prefers-color-scheme: dark)");
+  #recolor = () => this.update();
 
   constructor(private el: HTMLElement, private doc: Doc, private ctx: AppContext) {
     el.append(this.body);
     el.addEventListener("click", (e) => void this.#click(e));
     el.addEventListener("auxclick", (e) => e.preventDefault());
+    // Diagrams have fixed colors.
+    this.#dark.addEventListener("change", this.#recolor);
     el.addEventListener("scroll", () => {
       if (performance.now() > this.#quietUntil) this.onScroll();
     });
@@ -46,13 +51,18 @@ export class Preview {
     try {
       const html = await this.ctx.api.render(this.doc.path, text);
       if (turn !== this.#turn) return;
-      const top = this.el.scrollTop;
+      const line = this.topLine();
+      const current = () => turn === this.#turn;
       this.body.innerHTML = html;
-      this.#quietly(() => (this.el.scrollTop = top));
-      if (this.#wanted !== null) this.scrollTo(this.#wanted);
+      void diagrams(this.body, current, (replace) => {
+        this.#steadily(replace);
+        this.onRendered();
+      });
+      // Not the same distance from the top: diagrams that aren't drawn yet have another height.
+      this.scrollTo(this.#wanted ?? line);
       this.#wanted = null;
       this.onRendered();
-      void highlight(this.body, () => turn === this.#turn, () => this.onRendered());
+      void highlight(this.body, current, () => this.onRendered());
     } catch (e) {
       this.body.replaceChildren(h("p.empty", {}, describe(e)));
     }
@@ -139,6 +149,16 @@ export class Preview {
     this.#quietly(() => (this.el.scrollTop = before.y + part * ((after?.y ?? before.y) - before.y)));
   }
 
+  /** Changes the content without moving what's in view, even if something above it grows. */
+  #steadily(change: () => void): void {
+    const top = this.el.getBoundingClientRect().top;
+    const first = this.#blocks().find((block) => block.getBoundingClientRect().top >= top);
+    const before = first?.getBoundingClientRect().top ?? 0;
+    change();
+    const moved = (first?.getBoundingClientRect().top ?? 0) - before;
+    if (moved !== 0) this.#quietly(() => (this.el.scrollTop += moved));
+  }
+
   #quietly(scroll: () => void): void {
     this.#quietUntil = performance.now() + 150;
     scroll();
@@ -151,5 +171,6 @@ export class Preview {
   destroy(): void {
     this.#turn++;
     this.#later.cancel();
+    this.#dark.removeEventListener("change", this.#recolor);
   }
 }
