@@ -53,7 +53,10 @@ export interface Api {
   readonly info: VaultInfo;
   onEvent(handler: (event: VaultEvent) => void): void;
   saveSession(session: Session): Promise<void>;
+  /** Folders, and the files that mdvault can show. */
   tree(): Promise<TreeEntry[]>;
+  /** The other files in a folder. An empty path is the top level. */
+  otherFiles(folder: string): Promise<TreeEntry[]>;
   readNote(path: string): Promise<NoteText>;
   saveNote(path: string, text: string, format: TextFormat, base: string): Promise<SaveResult>;
   createNote(path: string, text: string): Promise<void>;

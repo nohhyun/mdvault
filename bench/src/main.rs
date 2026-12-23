@@ -1,10 +1,10 @@
 //! Generates a vault and times the engine on it.
 //!
-//! cargo run --release -p mdvault-bench -- <folder> [notes]
+//! cargo run --release -p mdvault-bench -- <folder> [notes] [other files]
 //! The folder is created if missing and reused if it was generated before.
 
 use mdvault_engine::{LinkKind, Vault, VaultEvent};
-use mdvault_storage::{ContentHash, DiskStorage, MemoryJournal, RelPath, Storage};
+use mdvault_storage::{ContentHash, DiskStorage, MemoryJournal, RelPath};
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
@@ -99,31 +99,32 @@ fn generate(root: &Path, notes: usize) {
     }
 }
 
-fn memory_mb() -> f64 {
-    // SAFETY: the struct is plain data, filled in by the call.
-    let mut info: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
-    unsafe {
-        libc::proc_pid_rusage(
-            std::process::id() as i32,
-            libc::RUSAGE_INFO_V2,
-            (&raw mut info).cast(),
-        )
-    };
-    info.ri_phys_footprint as f64 / 1e6
+/// Files that mdvault can't show, ten to a folder, as in a home folder with source code.
+fn generate_others(root: &Path, files: usize) {
+    for i in 0..files {
+        let folder = root.join(format!("code/project{}/part{}", i / 5000, i / 10));
+        if i % 10 == 0 {
+            fs::create_dir_all(&folder).unwrap();
+        }
+        fs::write(folder.join(format!("file{i}.js")), "").unwrap();
+    }
 }
 
-/// Resident memory. Counts pages the system could take back, so it's an upper bound.
-fn resident_mb() -> f64 {
-    // SAFETY: as above.
-    let mut info: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
+fn usage() -> libc::rusage_info_v4 {
+    // SAFETY: the struct is plain data, filled in by the call.
+    let mut info: libc::rusage_info_v4 = unsafe { std::mem::zeroed() };
     unsafe {
         libc::proc_pid_rusage(
             std::process::id() as i32,
-            libc::RUSAGE_INFO_V2,
+            libc::RUSAGE_INFO_V4,
             (&raw mut info).cast(),
         )
     };
-    info.ri_resident_size as f64 / 1e6
+    info
+}
+
+fn memory_mb() -> f64 {
+    usage().ri_phys_footprint as f64 / 1e6
 }
 
 /// Prints the median and the worst of several runs.
@@ -145,10 +146,17 @@ fn time<T>(name: &str, runs: usize, mut f: impl FnMut(usize) -> T) {
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    let folder = args.next().expect("usage: mdvault-bench <folder> [notes]");
+    let folder = args
+        .next()
+        .expect("usage: mdvault-bench <folder> [notes] [other files]");
     let notes: usize = args.next().map_or(10_000, |n| n.parse().expect("a number"));
-    let root = Path::new(&folder).join(format!("vault-{notes}"));
-    let marker = Path::new(&folder).join(format!("vault-{notes}.done"));
+    let others: usize = args.next().map_or(0, |n| n.parse().expect("a number"));
+    let name = match others {
+        0 => format!("vault-{notes}"),
+        others => format!("vault-{notes}-{others}"),
+    };
+    let root = Path::new(&folder).join(&name);
+    let marker = Path::new(&folder).join(format!("{name}.done"));
     if !marker.exists() {
         assert!(
             !root.exists(),
@@ -156,13 +164,16 @@ fn main() {
             root.display()
         );
         generate(&root, notes);
+        generate_others(&root, others);
         fs::write(&marker, "").unwrap();
     }
     let p = |path: &str| RelPath::new(path).unwrap();
     let storage = Arc::new(DiskStorage::open(&root, &Path::new(&folder).join("data")).unwrap());
 
-    println!("{notes} notes, memory before: {:.0} MB", memory_mb());
-    time("scan folders", 5, |_| storage.scan().unwrap());
+    println!(
+        "{notes} notes, {others} other files, memory before: {:.0} MB",
+        memory_mb()
+    );
     let vault = Vault::new(
         storage.clone(),
         Box::new(MemoryJournal::default()),
@@ -170,9 +181,9 @@ fn main() {
     );
     vault.load().unwrap();
     println!(
-        "memory with index: {:.0} MB footprint, {:.0} MB resident",
+        "memory with index: {:.0} MB, {:.0} MB at most while loading",
         memory_mb(),
-        resident_mb()
+        usage().ri_lifetime_max_phys_footprint as f64 / 1e6
     );
     let hits = |q: &str| {
         vault

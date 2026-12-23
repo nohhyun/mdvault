@@ -138,6 +138,17 @@
     await until("tab follows", () => $('.tab[aria-selected="true"]').title === "smoke/moved/uno.md");
     await until("editor follows", () => $(".cm-content").textContent.includes("../two.md"));
   });
+  await step("other files are listed, and their links kept", async () => {
+    const row = (path) => until(path, () => $(`.row[title="${path}"]`));
+    await invoke("create_note", { vaultId, note: "smoke/extra.docx", text: "" });
+    await row("smoke/extra.docx");
+    await invoke("create_note", { vaultId, note: "smoke/links.md", text: "[[extra.docx]]" });
+    const plan = await invoke("plan_rename", { vaultId, from: "smoke/extra.docx", to: "smoke/more.docx" });
+    await invoke("apply_rename", { vaultId, plan: plan.id });
+    if ((await read("smoke/links.md")) !== "[[smoke/more.docx]]") throw new Error("links.md not updated");
+    await row("smoke/more.docx");
+    if ($('.row[title="smoke/extra.docx"]')) throw new Error("the old name is still there");
+  });
   await step("conflict is offered", async () => {
     type("mine ");
     // The test runner overwrites the file when it sees this note.

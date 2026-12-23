@@ -53,8 +53,9 @@ fn icloud() {
     assert!(!entry.downloaded);
     assert_eq!(entry.size, one.len() as u64);
     assert!(
-        s.scan()
+        s.list(None)
             .unwrap()
+            .entries
             .iter()
             .any(|e| e.path == a && !e.downloaded)
     );

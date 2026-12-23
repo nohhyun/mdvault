@@ -146,5 +146,7 @@ pub enum VaultEvent {
         notes: u32,
         /// Notes not in the index because they aren't downloaded.
         skipped: u32,
+        /// Folders that couldn't be read.
+        unreadable: u32,
     },
 }

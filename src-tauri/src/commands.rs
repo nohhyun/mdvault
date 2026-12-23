@@ -233,6 +233,15 @@ pub fn tree(state: State<AppState>, vault_id: u32) -> Reply<Vec<TreeEntry>> {
     Ok(vault(&state, vault_id)?.vault.tree())
 }
 
+/// The files in a folder that aren't part of `tree`. An empty path is the top level.
+#[tauri::command(async)]
+pub fn other_files(state: State<AppState>, vault_id: u32, folder: &str) -> Reply<Vec<TreeEntry>> {
+    let folder = (!folder.is_empty()).then(|| path(folder)).transpose()?;
+    Ok(vault(&state, vault_id)?
+        .vault
+        .other_files(folder.as_ref())?)
+}
+
 #[tauri::command(async)]
 pub fn read_note(state: State<AppState>, vault_id: u32, note: &str) -> Reply<NoteText> {
     Ok(vault(&state, vault_id)?.vault.read_note(&path(note)?)?)

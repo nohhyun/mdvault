@@ -2,8 +2,9 @@
 
 use crate::index::Index;
 use crate::resolve::WrittenAs;
-use mdvault_storage::{ContentHash, RelPath};
+use mdvault_storage::{ContentHash, FileEntry, FileKind, RelPath};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::ops::Range;
 
 pub struct Plan {
@@ -47,11 +48,18 @@ pub fn moved(path: &RelPath, from: &RelPath, to: &RelPath) -> RelPath {
 
 /// Finds every link that would lead somewhere else after the rename: links to what moves,
 /// relative links inside it, and links the new name would capture.
-pub fn plan(index: &Index, from: &RelPath, to: &RelPath) -> Plan {
-    let mut after = index.names.clone();
-    for (path, entry) in index.files.iter().filter(|(p, _)| from.contains(p)) {
+/// `moving` is what is really on disk at `from`, whether or not the index knows it.
+pub fn plan(index: &Index, moving: &[(RelPath, FileKind)], from: &RelPath, to: &RelPath) -> Plan {
+    let mut before = Cow::Borrowed(&index.names);
+    for (path, kind) in moving {
+        if !index.files.contains_key(path) {
+            before.to_mut().insert(path, *kind);
+        }
+    }
+    let mut after = before.clone().into_owned();
+    for (path, kind) in moving {
         after.remove(path);
-        after.insert(&moved(path, from, to), entry.kind);
+        after.insert(&moved(path, from, to), *kind);
     }
     let mut notes = Vec::new();
     let mut unfixable = Vec::new();
@@ -59,14 +67,23 @@ pub fn plan(index: &Index, from: &RelPath, to: &RelPath) -> Plan {
         let new_source = moved(source, from, to);
         let mut edits = Vec::new();
         for link in &note.links {
-            let Some(target) = index.names.resolve_link(source, link) else {
+            let Some(old_target) = before.resolve_link(source, link) else {
                 continue;
             };
-            let target = moved(&target, from, to);
+            let target = moved(&old_target, from, to);
             if after.resolve_link(&new_source, link).as_ref() == Some(&target) {
                 continue;
             }
-            match after.write_link(&new_source, &target, &WrittenAs::like(link)) {
+            let mut was = WrittenAs::like(link);
+            let folder = |f: &FileEntry| f.kind == FileKind::Folder;
+            if FileKind::of(&target) == FileKind::Other
+                && !index.files.get(&old_target).is_some_and(folder)
+            {
+                // Files of the same name may exist without being in the index, so only the
+                // full path is sure to lead here.
+                was.parts = usize::MAX;
+            }
+            match after.write_link(&new_source, &target, &was) {
                 Some(text) => edits.push((link.path_range.clone(), text)),
                 None => unfixable.push(format!("{source}: {}", link.path)),
             }

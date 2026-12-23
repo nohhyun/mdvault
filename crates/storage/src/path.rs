@@ -1,4 +1,5 @@
 use crate::{Error, Result};
+use std::borrow::Borrow;
 use std::fmt;
 
 /// A path relative to the vault root, such as `trips/plan.md`.
@@ -47,6 +48,13 @@ impl RelPath {
             .0
             .strip_prefix(&self.0)
             .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    }
+}
+
+/// Paths sort and compare as their text does.
+impl Borrow<str> for RelPath {
+    fn borrow(&self) -> &str {
+        &self.0
     }
 }
 

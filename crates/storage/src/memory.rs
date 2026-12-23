@@ -1,11 +1,12 @@
 use crate::{
-    Change, ChangeHandler, ContentHash, Error, FileContent, FileEntry, FileKind, ReadMode, RelPath,
-    Result, SaveOutcome, Storage, WatchGuard,
+    Change, ChangeHandler, ContentHash, Error, FileContent, FileEntry, FileKind, Listing, ReadMode,
+    RelPath, Result, SaveOutcome, Storage, WatchGuard,
 };
 use std::collections::{BTreeMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 /// A vault in memory, for tests. Can play the part of another program or a failing disk.
 #[derive(Clone, Default)]
@@ -43,6 +44,9 @@ impl State {
     }
 
     fn entry(&self, path: &RelPath, node: &Option<Vec<u8>>) -> FileEntry {
+        // Not a time, but it differs when the content does.
+        let mut version = DefaultHasher::new();
+        node.hash(&mut version);
         FileEntry {
             path: path.clone(),
             kind: if node.is_none() {
@@ -51,7 +55,7 @@ impl State {
                 FileKind::of(path)
             },
             size: node.as_ref().map_or(0, |b| b.len() as u64),
-            modified: SystemTime::UNIX_EPOCH,
+            modified: SystemTime::UNIX_EPOCH + Duration::from_secs(version.finish() >> 32),
             downloaded: !self.placeholders.contains(path),
         }
     }
@@ -75,6 +79,15 @@ impl MemoryStorage {
             .expect("no test panicked while holding the lock")
     }
 
+    /// Another vault with the same files and folders.
+    pub fn copy(&self) -> Self {
+        let nodes = self.state().nodes.clone();
+        Self(Arc::new(Mutex::new(State {
+            nodes,
+            ..State::default()
+        })))
+    }
+
     /// Every file and its content.
     pub fn files(&self) -> BTreeMap<String, String> {
         let state = self.state();
@@ -87,9 +100,17 @@ impl MemoryStorage {
         files.collect()
     }
 
+    /// Reports changes made through the methods of `Storage`, as if another program made them.
+    pub fn report(&self, change: Change) {
+        let handler = self.state().handler.clone();
+        if let Some(handler) = handler {
+            handler(change);
+        }
+    }
+
     /// Writes as another program would, then reports the change.
     pub fn write_outside(&self, path: &RelPath, bytes: Option<&[u8]>) {
-        let handler = {
+        {
             let mut state = self.state();
             match bytes {
                 Some(bytes) => {
@@ -100,14 +121,11 @@ impl MemoryStorage {
                     state.nodes.remove(path);
                 }
             }
-            state.handler.clone()
-        };
-        if let Some(handler) = handler {
-            handler(Change::Paths(vec![path.clone()]));
         }
+        self.report(Change::Paths(vec![path.clone()]));
     }
 
-    /// From now on, saving or renaming this path fails.
+    /// From now on, saving, renaming or listing this path fails.
     pub fn fail_writes(&self, path: &RelPath) {
         self.state().failing.insert(path.clone());
     }
@@ -119,13 +137,25 @@ impl MemoryStorage {
 }
 
 impl Storage for MemoryStorage {
-    fn scan(&self) -> Result<Vec<FileEntry>> {
+    fn list(&self, folder: Option<&RelPath>) -> Result<Listing> {
         let state = self.state();
-        Ok(state
-            .nodes
-            .iter()
-            .map(|(path, node)| state.entry(path, node))
-            .collect())
+        if let Some(folder) = folder {
+            state.check(folder)?;
+            if !matches!(state.nodes.get(folder), Some(None)) {
+                return Err(Error::NotFound(folder.clone()));
+            }
+        }
+        let mut out = Listing::default();
+        for (path, node) in &state.nodes {
+            if path.parent().as_ref() != folder {
+                continue;
+            }
+            match state.entry(path, node) {
+                entry if entry.kind == FileKind::Other => out.others.push(path.name().into()),
+                entry => out.entries.push(entry),
+            }
+        }
+        Ok(out)
     }
 
     fn stat(&self, path: &RelPath) -> Result<Option<FileEntry>> {

@@ -122,3 +122,22 @@ it("searches and opens at the line", async () => {
   await tick();
   expect(log.at(-1)).toContain('show a.md {"line":1}');
 });
+
+it("looks for other files only in folders that are open", async () => {
+  const names = () => [...document.querySelectorAll(".row .name")].map((el) => el.textContent);
+  vault.files.set("x/b.docx", "");
+  vault.files.set("x/z.docx", "");
+  const asked = vi.spyOn(vault, "otherFiles");
+  expect(names()).toEqual(["x", "y", "a", "r.zip"]);
+  document.querySelector<HTMLElement>('.row[title="x"]')!.click();
+  await tick();
+  expect(names()).toEqual(["x", "b.docx", "plan", "z.docx", "y", "a", "r.zip"]);
+  expect(asked.mock.calls).toEqual([["x"]]);
+
+  // Another program changes files that the core doesn't keep track of.
+  vault.files.delete("x/b.docx");
+  vault.emit({ type: "fileChanged", path: "x/b.docx" });
+  vault.emit({ type: "fileChanged", path: "y/other.docx" });
+  await vi.waitFor(() => expect(names()).toEqual(["x", "plan", "z.docx", "y", "a", "r.zip"]));
+  expect(asked.mock.calls).toEqual([["x"], ["x"]]);
+});

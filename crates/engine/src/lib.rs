@@ -9,6 +9,7 @@ mod search;
 mod text;
 mod types;
 mod vault;
+mod walk;
 
 pub use types::*;
 pub use vault::{EventHandler, Vault};

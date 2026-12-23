@@ -4,6 +4,7 @@ use crate::{NoteMatches, Snippet};
 use mdvault_markdown::{Heading, Link, parse};
 use mdvault_storage::{ContentHash, FileContent, FileEntry, FileKind, RelPath};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ops::Bound;
 use std::sync::Arc;
 
 /// Longer notes are read from disk when searched.
@@ -56,6 +57,9 @@ impl Note {
 }
 
 /// A copy of what's on disk. Can always be rebuilt.
+///
+/// Files that mdvault can't show are left out unless a note has a link ending in their name.
+/// Where a link leads depends only on files with that name, so this never changes the answer.
 #[derive(Default)]
 pub struct Index {
     pub files: BTreeMap<RelPath, FileEntry>,
@@ -114,6 +118,23 @@ impl Index {
                 }
             }
         }
+    }
+
+    /// `path` and everything in it, as far as it's known.
+    pub fn below(&self, path: &RelPath) -> impl Iterator<Item = &FileEntry> {
+        let inside = format!("{path}/");
+        let from = (Bound::Included(inside.as_str()), Bound::Unbounded);
+        let files = self.files.range::<str, _>(from);
+        let files = files.take_while(move |(p, _)| p.as_str().starts_with(&inside));
+        self.files
+            .get(path)
+            .into_iter()
+            .chain(files.map(|(_, f)| f))
+    }
+
+    /// Whether some note has a link that could mean a file of this name.
+    pub fn is_linked(&self, name: &str) -> bool {
+        self.linking.contains_key(&link_key(name))
     }
 
     /// Notes that exist but aren't indexed, because they aren't downloaded or not readable.

@@ -173,7 +173,7 @@ pub fn by_path(index: &Index, query: &str, recent: &[RelPath], limit: usize) -> 
         .map(|f| &f.path)
         .collect();
     if query.trim().is_empty() {
-        let known = recent.iter().filter(|p| index.files.contains_key(p));
+        let known = recent.iter().filter(|p| index.files.contains_key(*p));
         let rest = index.notes.keys().filter(|p| !recent.contains(p));
         return known.chain(rest).take(limit).cloned().collect();
     }

@@ -1,6 +1,7 @@
 use crate::index::{Index, Note};
 use crate::refactor::{self, JOURNAL_FORMAT, Journal, JournalNote, Plan, moved};
-use crate::resolve::{WrittenAs, join};
+use crate::resolve::{WrittenAs, exact_paths, join};
+use crate::walk::Walk;
 use crate::{
     Error, Interrupted, Kind, LinkKind, LinkSuggestion, NoteMatches, NoteText, RenamePreview,
     RenameResult, Result, SaveResult, SearchResult, TextFormat, TreeEntry, VaultEvent, search,
@@ -12,7 +13,7 @@ use mdvault_storage::{
     RelPath, SaveOutcome, Storage, WatchGuard,
 };
 use rayon::prelude::*;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
@@ -42,6 +43,36 @@ pub struct Vault {
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn tree_entry(file: &FileEntry) -> TreeEntry {
+    TreeEntry {
+        path: file.path.to_string(),
+        kind: match file.kind {
+            FileKind::Folder => Kind::Folder,
+            FileKind::Markdown => Kind::Markdown,
+            FileKind::Image => Kind::Image,
+            FileKind::Pdf => Kind::Pdf,
+            FileKind::Html => Kind::Html,
+            FileKind::Other => Kind::Other,
+        },
+        downloaded: file.downloaded,
+    }
+}
+
+/// Files of kinds that mdvault can't show, named directly by links that `old` didn't have.
+/// The index may not know them yet, and they may not exist.
+fn newly_linked(source: &RelPath, note: &Note, old: Option<&Note>) -> Vec<RelPath> {
+    let old: HashSet<&str> = old
+        .iter()
+        .flat_map(|n| &n.links)
+        .map(|l| &*l.path)
+        .collect();
+    let new = note.links.iter().filter(|l| !old.contains(&*l.path));
+    new.flat_map(|l| exact_paths(source, &l.path, l.style))
+        .filter_map(|p| RelPath::new(p).ok())
+        .filter(|p| FileKind::of(p) == FileKind::Other)
+        .collect()
 }
 
 impl Vault {
@@ -102,22 +133,20 @@ impl Vault {
         }))?;
         *lock(&self.watcher) = Some(guard);
 
-        let files = self.storage.scan()?;
+        let walk = Walk::below(&*self.storage, None)?;
         // The tree can be shown before any note has been read.
         {
             let mut index = self.index_mut();
-            for entry in &files {
+            for entry in &walk.files {
                 index.insert(entry.clone(), None);
             }
         }
         (self.on_event)(VaultEvent::TreeChanged);
 
-        let notes: Vec<_> = files
-            .into_par_iter()
-            .filter_map(|entry| {
-                let note = self.read_for_index(&entry)?;
-                Some((entry, note))
-            })
+        let notes: Vec<_> = walk
+            .files
+            .par_iter()
+            .filter_map(|entry| Some((entry, self.read_for_index(entry)?)))
             .collect();
 
         let _writing = lock(&self.writing);
@@ -125,10 +154,11 @@ impl Vault {
             let mut index = self.index_mut();
             for (entry, note) in notes {
                 if index.files.contains_key(&entry.path) {
-                    index.insert(entry, Some(note));
+                    index.insert(entry.clone(), Some(note));
                 }
             }
         }
+        self.track_others(&self.linked_others(&walk));
         self.ready.store(true, Ordering::Release);
         let early = std::mem::take(&mut *lock(&self.early_writes));
         self.refresh_paths(&early, false);
@@ -137,7 +167,11 @@ impl Vault {
             let index = self.index();
             (index.notes.len() as u32, index.unindexed().count() as u32)
         };
-        (self.on_event)(VaultEvent::Ready { notes, skipped });
+        (self.on_event)(VaultEvent::Ready {
+            notes,
+            skipped,
+            unreadable: walk.unreadable.len() as u32,
+        });
         Ok(())
     }
 
@@ -154,103 +188,139 @@ impl Vault {
         let _writing = lock(&self.writing);
         match change {
             Change::Paths(paths) => self.refresh_paths(&paths, true),
-            Change::Rescan => self.rescan(true),
+            Change::Rescan => self.rescan(),
         }
     }
 
-    /// Looks again at a few paths. Needs `writing`.
+    /// Looks again at a few paths, and at everything in the folders among them.
+    /// Needs `writing`.
     fn refresh_paths(&self, paths: &[RelPath], announce: bool) {
-        let mut found = Vec::new();
-        for path in paths {
-            let Ok(entry) = self.storage.stat(path) else {
+        let mut walk = Walk::default();
+        let mut gone = BTreeSet::new();
+        let mut folders: Vec<RelPath> = Vec::new();
+        let mut others = Vec::new();
+        // In order, so that a folder comes before what's in it.
+        for path in paths.iter().collect::<BTreeSet<_>>() {
+            if folders.iter().any(|f| f.contains(path)) {
+                continue;
+            }
+            let Ok(found) = self.storage.stat(path) else {
                 continue;
             };
-            let known = self.index().files.get(path).map(|f| f.kind);
-            let is_folder = |kind| kind == Some(FileKind::Folder);
-            // A folder can bring or take any number of files without naming them.
-            if is_folder(known) != is_folder(entry.as_ref().map(|e| e.kind)) {
-                return self.rescan(announce);
+            let index = self.index();
+            gone.extend(index.below(path).map(|f| f.path.clone()));
+            let is_folder = |f: &FileEntry| f.kind == FileKind::Folder;
+            let was = index.files.get(path);
+            if FileKind::of(path) == FileKind::Other
+                && !was.into_iter().chain(&found).any(is_folder)
+            {
+                others.push(path);
             }
-            found.push((path.clone(), entry));
-        }
-        let mut gone = Vec::new();
-        let mut present = Vec::new();
-        for (path, entry) in found {
-            match entry {
-                Some(entry) => {
-                    // Found under another spelling: this one no longer exists.
-                    if entry.path != path {
-                        gone.push(path);
-                    }
-                    present.push(entry);
+            let Some(mut entry) = found else {
+                continue;
+            };
+            // The folders above it may be new too.
+            let mut top = entry.path.clone();
+            while let Some(parent) = top.parent()
+                && !index.files.get(&parent).is_some_and(is_folder)
+            {
+                top = parent;
+            }
+            if top != entry.path {
+                match self.storage.stat(&top) {
+                    Ok(Some(folder)) => entry = folder,
+                    _ => continue,
                 }
-                None => gone.push(path),
+            }
+            if is_folder(&entry) {
+                // Its content can have been exchanged without being named.
+                gone.extend(index.below(&entry.path).map(|f| f.path.clone()));
+                drop(index);
+                if entry.downloaded {
+                    walk.add_below(&*self.storage, &entry.path);
+                }
+                folders.push(entry.path.clone());
+            }
+            walk.add(entry);
+        }
+        self.update(gone, walk, !folders.is_empty(), announce);
+        if announce {
+            for path in others {
+                (self.on_event)(VaultEvent::FileChanged {
+                    path: path.to_string(),
+                });
             }
         }
-        self.update(gone, present, announce);
     }
 
     /// Compares the whole vault with the index. Needs `writing`.
-    fn rescan(&self, announce: bool) {
+    fn rescan(&self) {
         // If the vault can't be read right now, keep what we know.
-        let Ok(files) = self.storage.scan() else {
+        let Ok(walk) = Walk::below(&*self.storage, None) else {
             return;
         };
-        let gone = {
-            let index = self.index();
-            let present: BTreeSet<&RelPath> = files.iter().map(|f| &f.path).collect();
-            index
-                .files
-                .keys()
-                .filter(|p| !present.contains(p))
-                .cloned()
-                .collect()
-        };
-        self.update(gone, files, announce);
+        let known = self.index().files.keys().cloned().collect();
+        self.update(known, walk, true, true);
     }
 
-    /// Brings the index up to date and reports what changed.
-    fn update(&self, gone: Vec<RelPath>, present: Vec<FileEntry>, announce: bool) {
-        let changed: Vec<FileEntry> = {
+    /// Brings the index up to date and reports what changed. `gone` is what the index knows
+    /// of the places in `walk`: whatever isn't found there again is forgotten.
+    /// Set `tree` if files that the index leaves out may have changed too.
+    fn update(&self, mut gone: BTreeSet<RelPath>, walk: Walk, mut tree: bool, announce: bool) {
+        let changed: Vec<&FileEntry> = {
             let index = self.index();
-            present
-                .into_iter()
+            for file in &walk.files {
+                gone.remove(&file.path);
+            }
+            if !gone.is_empty() {
+                for path in walk.others(|name| index.is_linked(name)) {
+                    gone.remove(&path);
+                }
+                gone.retain(|path| !walk.unreadable.iter().any(|f| f.contains(path)));
+            }
+            walk.files
+                .iter()
                 .filter(|e| index.files.get(&e.path) != Some(e))
                 .collect()
         };
         let read: Vec<_> = changed
             .into_par_iter()
-            .map(|entry| {
-                let note = self.read_for_index(&entry);
-                (entry, note)
-            })
+            .map(|entry| (entry, self.read_for_index(entry)))
             .collect();
 
-        let mut tree = false;
         let mut files = Vec::new();
+        let mut linked = Vec::new();
         {
             let mut index = self.index_mut();
             for path in gone {
-                if index.files.contains_key(&path) {
-                    index.remove(&path);
+                if let Some(file) = index.files.get(&path)
+                    && file.kind != FileKind::Other
+                {
                     tree = true;
-                    files.push(path);
+                    files.push(path.clone());
                 }
+                index.remove(&path);
             }
             for (entry, note) in read {
                 let old = index.files.get(&entry.path);
                 tree |=
                     old.is_none_or(|o| (o.kind, o.downloaded) != (entry.kind, entry.downloaded));
-                let same_content = match (&note, index.notes.get(&entry.path)) {
+                let old_note = index.notes.get(&entry.path);
+                let same_content = match (&note, old_note) {
                     (Some(new), Some(old)) => new.hash == old.hash,
                     _ => entry.kind == FileKind::Folder,
                 };
                 if !same_content {
                     files.push(entry.path.clone());
                 }
-                index.insert(entry, note);
+                if let Some(note) = &note {
+                    linked.extend(newly_linked(&entry.path, note, old_note.map(|n| &**n)));
+                }
+                index.insert(entry.clone(), note);
             }
         }
+        linked.extend(self.linked_others(&walk));
+        self.track_others(&linked);
         if announce {
             if tree {
                 (self.on_event)(VaultEvent::TreeChanged);
@@ -261,6 +331,28 @@ impl Vault {
                 });
             }
         }
+    }
+
+    fn linked_others(&self, walk: &Walk) -> Vec<RelPath> {
+        let index = self.index();
+        walk.others(|name| index.is_linked(name))
+    }
+
+    /// Adds those of `paths` that are files mdvault can't show. Only for files that notes
+    /// link to.
+    fn track_others(&self, paths: &[RelPath]) {
+        let found: Vec<_> = paths.par_iter().filter_map(|p| self.other(p)).collect();
+        if !found.is_empty() {
+            let mut index = self.index_mut();
+            for entry in found {
+                index.insert(entry, None);
+            }
+        }
+    }
+
+    fn other(&self, path: &RelPath) -> Option<FileEntry> {
+        let entry = self.storage.stat(path).ok()?;
+        entry.filter(|e| e.kind == FileKind::Other)
     }
 
     /// After our own write. Needs `writing`.
@@ -274,21 +366,22 @@ impl Vault {
 
     // ---- Files
 
+    /// Every folder, and every file that mdvault can show.
     pub fn tree(&self) -> Vec<TreeEntry> {
         let index = self.index();
-        let entry = |f: &FileEntry| TreeEntry {
-            path: f.path.to_string(),
-            kind: match f.kind {
-                FileKind::Folder => Kind::Folder,
-                FileKind::Markdown => Kind::Markdown,
-                FileKind::Image => Kind::Image,
-                FileKind::Pdf => Kind::Pdf,
-                FileKind::Html => Kind::Html,
-                FileKind::Other => Kind::Other,
-            },
-            downloaded: f.downloaded,
-        };
-        index.files.values().map(entry).collect()
+        let files = index.files.values().filter(|f| f.kind != FileKind::Other);
+        files.map(tree_entry).collect()
+    }
+
+    /// The files in a folder that aren't part of `tree`. `None` is the top level.
+    pub fn other_files(&self, folder: Option<&RelPath>) -> Result<Vec<TreeEntry>> {
+        let names = self.storage.list(folder)?.others;
+        let paths = names.par_iter().filter_map(|name| match folder {
+            Some(folder) => RelPath::new(format!("{folder}/{name}")).ok(),
+            None => RelPath::new(name).ok(),
+        });
+        let files = paths.filter_map(|path| self.other(&path));
+        Ok(files.map(|f| tree_entry(&f)).collect())
     }
 
     /// Reads a note for the editor, downloading it if needed.
@@ -351,14 +444,7 @@ impl Vault {
         let _writing = lock(&self.writing);
         write()?;
         if self.ready.load(Ordering::Acquire) {
-            // Missing parent folders may have been created too.
-            match path
-                .parent()
-                .is_some_and(|p| !self.index().files.contains_key(&p))
-            {
-                true => self.rescan(true),
-                false => self.refresh_paths(std::slice::from_ref(path), true),
-            }
+            self.refresh_paths(std::slice::from_ref(path), true);
         } else {
             self.wrote(path);
         }
@@ -481,10 +567,9 @@ impl Vault {
     pub fn plan_rename(&self, from: &RelPath, to: &RelPath) -> Result<RenamePreview> {
         self.check_ready()?;
         self.check_no_open_rename()?;
-        let index = self.index();
-        if !index.files.contains_key(from) {
-            return Err(StorageError::NotFound(from.clone()).into());
-        }
+        // What is really there counts, as the index leaves out files of other kinds.
+        let found = self.storage.stat(from)?.filter(|e| e.path == *from);
+        let found = found.ok_or_else(|| StorageError::NotFound(from.clone()))?;
         if from != to && from.contains(to) {
             return Err(StorageError::InvalidPath(to.to_string()).into());
         }
@@ -493,7 +578,16 @@ impl Vault {
         {
             return Err(StorageError::AlreadyExists(to.clone()).into());
         }
-        let plan = refactor::plan(&index, from, to);
+        let mut inside = Walk::default();
+        if found.kind == FileKind::Folder && found.downloaded {
+            inside.add_below(&*self.storage, from);
+        }
+        let index = self.index();
+        let mut moving = vec![(found.path, found.kind)];
+        moving.extend(index.below(from).map(|f| (f.path.clone(), f.kind)));
+        let others = inside.others(|name| index.is_linked(name));
+        moving.extend(others.into_iter().map(|p| (p, FileKind::Other)));
+        let plan = refactor::plan(&index, &moving, from, to);
         let id = self.next_plan.fetch_add(1, Ordering::Relaxed);
         let preview = RenamePreview {
             id,
@@ -657,10 +751,12 @@ impl Vault {
             from: old.to_string(),
             to: new.to_string(),
         });
+        let mut paths = vec![old, new];
+        paths.extend(result.updated.iter().flat_map(RelPath::new));
         if self.ready.load(Ordering::Acquire) {
-            self.rescan(true);
+            self.refresh_paths(&paths, true);
         } else {
-            lock(&self.early_writes).extend([old, new]);
+            lock(&self.early_writes).extend(paths);
         }
         Ok(result)
     }
