@@ -1,4 +1,4 @@
-use crate::index::{Index, Note};
+use crate::index::{Index, Note, link_key};
 use crate::refactor::{self, JOURNAL_FORMAT, Journal, JournalNote, Plan, moved};
 use crate::resolve::{WrittenAs, exact_paths, join};
 use crate::walk::Walk;
@@ -158,7 +158,7 @@ impl Vault {
                 }
             }
         }
-        self.track_others(&self.linked_others(&walk));
+        self.track_others(&walk, vec![]);
         self.ready.store(true, Ordering::Release);
         let early = std::mem::take(&mut *lock(&self.early_writes));
         self.refresh_paths(&early, false);
@@ -188,7 +188,8 @@ impl Vault {
         let _writing = lock(&self.writing);
         match change {
             Change::Paths(paths) => self.refresh_paths(&paths, true),
-            Change::Rescan => self.rescan(),
+            // If the vault can't be read right now, keep what we know.
+            Change::Rescan => drop(self.rescan(None)),
         }
     }
 
@@ -253,14 +254,17 @@ impl Vault {
         }
     }
 
-    /// Compares the whole vault with the index. Needs `writing`.
-    fn rescan(&self) {
-        // If the vault can't be read right now, keep what we know.
-        let Ok(walk) = Walk::below(&*self.storage, None) else {
-            return;
-        };
+    /// Compares the whole vault with the index. Files called `name` are added even if nothing
+    /// links to them. Needs `writing`.
+    fn rescan(&self, name: Option<&str>) -> Result<()> {
+        let walk = Walk::below(&*self.storage, None)?;
+        let wanted = name.map(link_key);
+        let named = wanted.map(|key| walk.others(|n| link_key(n) == key));
+        self.index_mut().forget_left_out();
         let known = self.index().files.keys().cloned().collect();
         self.update(known, walk, true, true);
+        self.track_others(&Walk::default(), named.unwrap_or_default());
+        Ok(())
     }
 
     /// Brings the index up to date and reports what changed. `gone` is what the index knows
@@ -293,11 +297,11 @@ impl Vault {
         {
             let mut index = self.index_mut();
             for path in gone {
-                if let Some(file) = index.files.get(&path)
-                    && file.kind != FileKind::Other
-                {
+                if let Some(file) = index.files.get(&path) {
                     tree = true;
-                    files.push(path.clone());
+                    if file.kind != FileKind::Other {
+                        files.push(path.clone());
+                    }
                 }
                 index.remove(&path);
             }
@@ -319,12 +323,12 @@ impl Vault {
                 index.insert(entry.clone(), note);
             }
         }
-        linked.extend(self.linked_others(&walk));
-        self.track_others(&linked);
+        let found = self.track_others(&walk, linked);
+        // Even after our own save: a link shown as missing before it now leads somewhere.
+        if found || (announce && tree) {
+            (self.on_event)(VaultEvent::TreeChanged);
+        }
         if announce {
-            if tree {
-                (self.on_event)(VaultEvent::TreeChanged);
-            }
             for path in files {
                 (self.on_event)(VaultEvent::FileChanged {
                     path: path.to_string(),
@@ -333,21 +337,22 @@ impl Vault {
         }
     }
 
-    fn linked_others(&self, walk: &Walk) -> Vec<RelPath> {
-        let index = self.index();
-        walk.others(|name| index.is_linked(name))
-    }
-
-    /// Adds those of `paths` that are files mdvault can't show. Only for files that notes
-    /// link to.
-    fn track_others(&self, paths: &[RelPath]) {
-        let found: Vec<_> = paths.par_iter().filter_map(|p| self.other(p)).collect();
-        if !found.is_empty() {
-            let mut index = self.index_mut();
-            for entry in found {
-                index.insert(entry, None);
-            }
+    /// Adds the files that mdvault can't show but notes link to: those in `walk`, and those of
+    /// `linked` that exist. Returns whether any of them is new.
+    fn track_others(&self, walk: &Walk, mut linked: Vec<RelPath>) -> bool {
+        {
+            let index = self.index();
+            linked.extend(walk.others(|name| index.is_linked(name)));
         }
+        let found: Vec<_> = linked.par_iter().filter_map(|p| self.other(p)).collect();
+        let mut index = self.index_mut();
+        index.leave_out(walk.other_names());
+        let mut new = false;
+        for entry in found {
+            new |= !index.files.contains_key(&entry.path);
+            index.insert(entry, None);
+        }
+        new
     }
 
     fn other(&self, path: &RelPath) -> Option<FileEntry> {
@@ -578,15 +583,15 @@ impl Vault {
         {
             return Err(StorageError::AlreadyExists(to.clone()).into());
         }
-        let mut inside = Walk::default();
-        if found.kind == FileKind::Folder && found.downloaded {
-            inside.add_below(&*self.storage, from);
+        let _refreshing = lock(&self.refreshing);
+        let _writing = lock(&self.writing);
+        // Links typed since the last full walk can mean files that the index left out.
+        if self.index().is_missing_files(to.name()) {
+            self.rescan(Some(to.name()))?;
         }
         let index = self.index();
         let mut moving = vec![(found.path, found.kind)];
         moving.extend(index.below(from).map(|f| (f.path.clone(), f.kind)));
-        let others = inside.others(|name| index.is_linked(name));
-        moving.extend(others.into_iter().map(|p| (p, FileKind::Other)));
         let plan = refactor::plan(&index, &moving, from, to);
         let id = self.next_plan.fetch_add(1, Ordering::Relaxed);
         let preview = RenamePreview {

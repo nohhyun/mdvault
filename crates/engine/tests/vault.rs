@@ -225,9 +225,54 @@ fn other_files_are_listed_but_not_tracked() {
     t.disk.write_outside(&p("x/new.docx"), Some(b""));
     let changed = |path: &str| VaultEvent::FileChanged { path: path.into() };
     assert_eq!(t.events(), [changed("x/new.docx")]);
+    // The notes that link to it have to show that it's gone, or back.
     t.vault.trash(&p("x/linked.docx")).unwrap();
-    assert_eq!(t.events(), [changed("x/linked.docx")]);
+    assert_eq!(
+        t.events(),
+        [VaultEvent::TreeChanged, changed("x/linked.docx")]
+    );
     assert_eq!(t.vault.quick_open("docx"), [""; 0]);
+}
+
+#[test]
+fn links_to_other_files_are_shown_as_soon_as_they_work() {
+    let t = test(&[("a.md", "[r](report.docx)"), ("b.md", ""), ("c.docx", "")]);
+    let resolved = |note: &str, text: &str| !t.vault.render(&p(note), text, "").contains("unres");
+    assert!(!resolved("a.md", "[r](report.docx)"));
+    t.disk.write_outside(&p("report.docx"), Some(b""));
+    assert_eq!(t.events()[0], VaultEvent::TreeChanged);
+    assert!(resolved("a.md", "[r](report.docx)"));
+
+    // The formatted note can be shown before it's saved.
+    assert!(!resolved("b.md", "[c](c.docx)"));
+    t.save("b.md", "[c](c.docx)");
+    assert_eq!(t.events(), [VaultEvent::TreeChanged]);
+    assert!(resolved("b.md", "[c](c.docx)"));
+    t.save("b.md", "[c](c.docx) and more");
+    assert_eq!(t.events(), []);
+}
+
+/// The index left them out, but a link to one must not end up leading to another.
+#[test]
+fn renames_tell_other_files_of_the_same_name_apart() {
+    let t = test(&[
+        ("a/x.docx", ""),
+        ("b/x.docx", ""),
+        ("b/y.docx", ""),
+        ("n.md", ""),
+        ("plan.md", ""),
+        ("sub/README", ""),
+    ]);
+    t.save("n.md", "[[x.docx]] [[plan]]");
+    t.rename("b/x.docx", "b/z.docx");
+    assert_eq!(t.text("n.md"), "[[x.docx]] [[plan]]");
+    // A new name must not take over the link.
+    t.save("n.md", "[[y.docx]] [[plan]]");
+    t.rename("a/x.docx", "y.docx");
+    assert_eq!(t.text("n.md"), "[[b/y.docx]] [[plan]]");
+    // `[[README]]` would lead to the file without an extension.
+    t.rename("plan.md", "z/README.md");
+    assert_eq!(t.text("n.md"), "[[b/y.docx]] [[z/README]]");
 }
 
 /// The index doesn't look for such files again until the next walk, but a rename must.
@@ -242,21 +287,18 @@ fn renaming_other_files_updates_links_typed_since() {
     ]);
     t.save("a.md", "[[one.docx]] [[two.docx]] [t](three.docx)");
     assert_eq!(t.backlinks("three.docx"), ["a.md"]);
-    // The full path, as `[[new.docx]]` would lead to the one in `b`.
+    // `[[new.docx]]` would lead to the one in `b`.
     t.rename("x/y/one.docx", "x/y/new.docx");
     assert_eq!(
         t.text("a.md"),
-        "[[x/y/new.docx]] [[two.docx]] [t](three.docx)"
+        "[[y/new.docx]] [[two.docx]] [t](three.docx)"
     );
     t.rename("z", "q");
     t.rename("three.docx", "q/3.docx");
-    assert_eq!(
-        t.text("a.md"),
-        "[[x/y/new.docx]] [[two.docx]] [t](q/3.docx)"
-    );
+    assert_eq!(t.text("a.md"), "[[y/new.docx]] [[two.docx]] [t](q/3.docx)");
     assert_eq!(t.backlinks("q/two.docx"), ["a.md"]);
     t.rename("q/two.docx", "q/two.md");
-    assert_eq!(t.text("a.md"), "[[x/y/new.docx]] [[two]] [t](q/3.docx)");
+    assert_eq!(t.text("a.md"), "[[y/new.docx]] [[two]] [t](q/3.docx)");
 }
 
 #[test]
@@ -451,6 +493,7 @@ const PATHS: &[&str] = &[
     "r.docx",
     "x/r.docx",
     "x/y/s.docx",
+    "x/y/n",
 ];
 const TARGETS: &[&str] = &[
     "a.md",
@@ -492,6 +535,8 @@ const LINKS: &[&str] = &[
     "[t](x/r.docx)",
     "[[y/s.docx]]",
     "[t](../s.docx)",
+    "[[s.docx]]",
+    "[[n]]",
 ];
 
 fn targets(
@@ -530,6 +575,7 @@ proptest! {
         notes in proptest::collection::vec((0..PATHS.len(), proptest::collection::vec(0..LINKS.len(), 0..6)), 2..8),
         from in 0..PATHS.len() + 2,
         to in 0..TARGETS.len(),
+        typed in proptest::bool::ANY,
     ) {
         let disk = MemoryStorage::default();
         for (path, links) in &notes {
@@ -548,9 +594,17 @@ proptest! {
         } else {
             "z/moved"
         };
+        let before = disk.files();
+        let targets_before = targets(&open(disk.copy(), Arc::default()).vault, &before);
+        // The links may all have been typed since the vault was opened.
+        let notes = before.iter().filter(|(path, _)| typed && path.ends_with(".md"));
+        for (path, _) in notes.clone() {
+            disk.write_outside(&p(path), Some(b""));
+        }
         let t = open(disk, Arc::default());
-        let before = t.disk.files();
-        let targets_before = targets(&t.vault, &before);
+        for (path, text) in notes {
+            t.save(path, text);
+        }
         let Ok(plan) = t.vault.plan_rename(&p(from), &p(to)) else { return Ok(()) };
         let unfixable = plan.unfixable.len();
         let result = t.vault.apply_rename(plan.id).unwrap();

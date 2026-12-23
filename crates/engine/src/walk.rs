@@ -65,6 +65,11 @@ impl Walk {
         self.unreadable.append(&mut other.unreadable);
     }
 
+    /// The names of all other files.
+    pub fn other_names(&self) -> impl Iterator<Item = &str> {
+        self.others.iter().flat_map(|(_, names)| names.split('/'))
+    }
+
     /// The other files whose name is `wanted`.
     pub fn others(&self, wanted: impl Fn(&str) -> bool) -> Vec<RelPath> {
         let mut out = Vec::new();

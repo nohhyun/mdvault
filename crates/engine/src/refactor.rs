@@ -2,9 +2,8 @@
 
 use crate::index::Index;
 use crate::resolve::WrittenAs;
-use mdvault_storage::{ContentHash, FileEntry, FileKind, RelPath};
+use mdvault_storage::{ContentHash, FileKind, RelPath};
 use serde::{Deserialize, Serialize};
-use std::borrow::Cow;
 use std::ops::Range;
 
 pub struct Plan {
@@ -48,15 +47,11 @@ pub fn moved(path: &RelPath, from: &RelPath, to: &RelPath) -> RelPath {
 
 /// Finds every link that would lead somewhere else after the rename: links to what moves,
 /// relative links inside it, and links the new name would capture.
-/// `moving` is what is really on disk at `from`, whether or not the index knows it.
+/// The index must know every file that a link in some note, or one to `to`, could mean.
+/// `moving` is what it knows at `from`, and `from` itself.
 pub fn plan(index: &Index, moving: &[(RelPath, FileKind)], from: &RelPath, to: &RelPath) -> Plan {
-    let mut before = Cow::Borrowed(&index.names);
-    for (path, kind) in moving {
-        if !index.files.contains_key(path) {
-            before.to_mut().insert(path, *kind);
-        }
-    }
-    let mut after = before.clone().into_owned();
+    let before = &index.names;
+    let mut after = before.clone();
     for (path, kind) in moving {
         after.remove(path);
         after.insert(&moved(path, from, to), *kind);
@@ -74,16 +69,7 @@ pub fn plan(index: &Index, moving: &[(RelPath, FileKind)], from: &RelPath, to: &
             if after.resolve_link(&new_source, link).as_ref() == Some(&target) {
                 continue;
             }
-            let mut was = WrittenAs::like(link);
-            let folder = |f: &FileEntry| f.kind == FileKind::Folder;
-            if FileKind::of(&target) == FileKind::Other
-                && !index.files.get(&old_target).is_some_and(folder)
-            {
-                // Files of the same name may exist without being in the index, so only the
-                // full path is sure to lead here.
-                was.parts = usize::MAX;
-            }
-            match after.write_link(&new_source, &target, &was) {
+            match after.write_link(&new_source, &target, &WrittenAs::like(link)) {
                 Some(text) => edits.push((link.path_range.clone(), text)),
                 None => unfixable.push(format!("{source}: {}", link.path)),
             }

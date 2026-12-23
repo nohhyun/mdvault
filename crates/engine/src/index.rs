@@ -3,7 +3,8 @@ use crate::search::{Lines, snippet};
 use crate::{NoteMatches, Snippet};
 use mdvault_markdown::{Heading, Link, parse};
 use mdvault_storage::{ContentHash, FileContent, FileEntry, FileKind, RelPath};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
 use std::ops::Bound;
 use std::sync::Arc;
 
@@ -58,8 +59,9 @@ impl Note {
 
 /// A copy of what's on disk. Can always be rebuilt.
 ///
-/// Files that mdvault can't show are left out unless a note has a link ending in their name.
-/// Where a link leads depends only on files with that name, so this never changes the answer.
+/// Files that mdvault can't show are left out unless a note has a link ending in their name,
+/// as only files with that name decide where a link leads. Their names are remembered: a link
+/// typed later can mean them, and a rename has to know.
 #[derive(Default)]
 pub struct Index {
     pub files: BTreeMap<RelPath, FileEntry>,
@@ -67,10 +69,16 @@ pub struct Index {
     pub names: Names,
     /// Notes with a link whose last path part has this key.
     linking: HashMap<String, BTreeSet<RelPath>>,
+    /// Hashes of the names of files left out. Some may be gone by now.
+    left_out: HashSet<u64>,
+}
+
+fn hash(link_key: &str) -> u64 {
+    BuildHasherDefault::<DefaultHasher>::default().hash_one(link_key)
 }
 
 /// The key under which a link to `path` is filed. Same with and without `.md`.
-fn link_key(path: &str) -> String {
+pub fn link_key(path: &str) -> String {
     let name = key(path
         .trim_end_matches('/')
         .rsplit('/')
@@ -135,6 +143,24 @@ impl Index {
     /// Whether some note has a link that could mean a file of this name.
     pub fn is_linked(&self, name: &str) -> bool {
         self.linking.contains_key(&link_key(name))
+    }
+
+    /// Remembers those of `names` that aren't linked.
+    pub fn leave_out<'a>(&mut self, names: impl IntoIterator<Item = &'a str>) {
+        let keys = names.into_iter().map(link_key);
+        let unlinked = keys.filter(|key| !self.linking.contains_key(key));
+        self.left_out.extend(unlinked.map(|key| hash(&key)));
+    }
+
+    /// Before looking at all files again.
+    pub fn forget_left_out(&mut self) {
+        self.left_out.clear();
+    }
+
+    /// Whether files were left out that a link in some note could mean, or a link to `name`.
+    pub fn is_missing_files(&self, name: &str) -> bool {
+        let left_out = |key: &str| self.left_out.contains(&hash(key));
+        left_out(&link_key(name)) || self.linking.keys().any(|key| left_out(key))
     }
 
     /// Notes that exist but aren't indexed, because they aren't downloaded or not readable.
