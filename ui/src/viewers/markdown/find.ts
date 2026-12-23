@@ -1,6 +1,6 @@
 import { h } from "../../dom";
 
-const BLOCKS = "p, li, td, th, pre, h1, h2, h3, h4, h5, h6, blockquote, div";
+const BLOCKS = "p, li, td, th, pre, h1, h2, h3, h4, h5, h6, blockquote, div, text";
 const MOST = 5000;
 
 /** Finds text in the formatted note. Matches are painted without touching its HTML. */
@@ -88,6 +88,8 @@ export function findText(root: HTMLElement, query: string): Range[] {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {
     const node = walker.currentNode as Text;
+    // Descriptions in diagrams aren't shown.
+    if (node.parentElement?.matches("title, desc")) continue;
     const here = node.parentElement?.closest(BLOCKS);
     if (here !== block) text += "\0";
     block = here;

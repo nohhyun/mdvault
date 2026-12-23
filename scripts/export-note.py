@@ -16,6 +16,9 @@ out = ["# Export & Test: 100% of_it #1\n", text(90) + "\n", "![A picture](pic.pn
     "```python\ndef total(items):\n    \"\"\"Adds up ✅ \\end{codeblock} %.\"\"\"\n\n    return sum(price for _, price in items)  # " + "wide " * 25 + "\n```\n",
     "```\n├── src\n│   └── main.rs   → 여행\n└── README\n```\n",
     "```\n┌" + "─" * 105 + "┐\n│ " + "wide diagram".ljust(104) + "│\n└" + "─" * 105 + "┘\n```\n",
+    "## Diagrams\n", "```mermaid\nflowchart LR\n  A[여행] -->|go| B{Really?}\n  click A \"https://example.com\"\n```\n", "Under the drawing.\n",
+    "```mermaid\nflowchart TD\n" + "\n".join(f"  n{i} --> n{i + 1}" for i in range(30)) + "\n```\n",
+    "```mermaid\nsequenceDiagram\n  Alice->>Bob: x\n  mistake here\n```\n",
     "## The table\n", "| Name | Nights | Price | Notes |\n|:--|--:|:-:|:--|\n" + "\n".join(
         f"| row{i}x | {i} | ${i * 37:,} | {text(4 + i % 17)} |" for i in range(60)) + "\n",
     "| School | Admit | " + " | ".join("CS CompE EE ME Aero Civil Chem EBME Math Physics Arch Design".split()) + " |\n" + "|--" * 14 + "|\n"

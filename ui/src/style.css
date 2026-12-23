@@ -135,6 +135,10 @@ aside { background: var(--side); display: flex; flex-direction: column; min-heig
 .preview li > input[type="checkbox"] { margin: 0 0.5em 0 -1.4em; }
 .preview .footnote-definition { display: flex; gap: 8px; font-size: 0.9em; color: var(--soft); }
 .preview .footnote-definition p { margin: 0 0 0.5em; }
+/* Nothing around it, such as italics in a quote, may change how wide its labels are. */
+.diagram { all: initial; display: block; margin: 20px 0; }
+.diagram svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+.preview pre[data-problem]::before { content: attr(data-problem); display: block; margin-bottom: 8px; color: var(--bad); font: 13px/1.45 -apple-system, system-ui, sans-serif; white-space: pre-wrap; }
 .tok-keyword { color: var(--hl-keyword); }
 .tok-string, .tok-string2 { color: var(--hl-string); }
 .tok-number, .tok-bool, .tok-atom { color: var(--hl-number); }
@@ -204,6 +208,8 @@ dialog.switcher { margin-top: 12vh; width: 560px; padding: 10px; }
   .sheet :is(th, td):first-child { padding-left: 0; }
   .sheet :is(th, td):last-child { padding-right: 0; }
   .sheet img { max-width: 100%; max-height: 7in; break-inside: avoid; }
+  .sheet .diagram { break-inside: avoid; }
+  .sheet .diagram svg { max-height: 7in; }
   .sheet pre { font: 8.6pt/1.45 Menlo, monospace; background: #f5f5f3; -webkit-print-color-adjust: exact; print-color-adjust: exact; padding: 0.8em 1em; border-radius: 3pt; white-space: pre-wrap; text-align: left; -webkit-hyphens: none; hyphens: none; }
   .sheet code { font: 0.84em Menlo, monospace; }
   .sheet pre code { font: inherit; }
