@@ -61,15 +61,23 @@ it("shows the source of a formula with a mistake, and the rest as usual", async 
 });
 
 it("formulas can't add links, load anything, run code or go on forever", async () => {
-  const note = await shown([
+  const refused = [
     "\\href{javascript:alert(1)}{x}", "\\href{https://e.com}{x}", "\\url{https://e.com}", "\\includegraphics{https://e.com/x.png}",
     "\\htmlId{app}{x}", "\\htmlClass{notices}{x}", "\\htmlStyle{position:fixed}{x}", "\\htmlData{path=x}{x}",
-    "\\text{&lt;img src=x onerror=alert(1)&gt;}", "\\def\\x{\\x\\x}\\x", "\\rule{100000em}{100000em}", "{".repeat(20000),
+    "\\href{&amp;#106;avascript:alert(1)}{x}", "\\href{:x}{x}", "\\url{ a:b}", "\\def\\x{\\href{a}{b}}\\x",
+  ];
+  const note = await shown([
+    ...refused, "\\text{&lt;img src=x onerror=alert(1)&gt;}", "\\def\\x{\\x\\x}\\x", "\\rule{100000em}{100000em}", "{".repeat(20000),
   ].map(inline).join(""));
   expect(note.querySelector("a, img, script, .notices, [id], [data-path]")).toBeNull();
   expect([...note.querySelectorAll("[style]")].map((el) => el.getAttribute("style")).join()).not.toMatch(/fixed|100000em/);
-  const problems = [...note.querySelectorAll<HTMLElement>("[data-problem]")].map((el) => el.dataset.source!.slice(0, 5));
-  expect(problems).toEqual(["$\\def", "${{{{"]);
+  const formulas = [...note.querySelectorAll<HTMLElement>(".math")];
+  for (const el of formulas.slice(0, refused.length)) {
+    expect(el.dataset.problem, el.dataset.source).toMatch(/^\\\w+ isn't allowed$/);
+    expect(el.textContent).toBe(el.dataset.source);
+  }
+  const others = formulas.slice(refused.length).filter((el) => el.dataset.problem);
+  expect(others.map((el) => el.dataset.source!.slice(0, 5))).toEqual(["$\\def", "${{{{"]);
 });
 
 it("find sees a formula once, without its source", async () => {
