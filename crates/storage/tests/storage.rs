@@ -340,3 +340,30 @@ fn watching_reports_outside_changes() {
     wait_for("d/b.md");
     drop(guard);
 }
+
+#[test]
+fn hidden_folders_are_only_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("v");
+    fs::create_dir_all(root.join(".git/deep")).unwrap();
+    fs::write(root.join(".hidden.md"), "").unwrap();
+    let s = DiskStorage::open(&root, &dir.path().join("data")).unwrap();
+    let found = s.list(None).unwrap();
+    assert_eq!(found.hidden, [".git"]);
+    assert!(found.entries.is_empty() && found.others.is_empty());
+}
+
+#[test]
+fn records_are_private_and_can_be_set_aside() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("choices/a.json");
+    let record = DiskRecord(file.clone());
+    record.store(b"one").unwrap();
+    assert_eq!(
+        fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    record.set_aside().unwrap();
+    assert_eq!(record.load().unwrap(), None);
+    assert_eq!(fs::read(file.with_extension("unreadable")).unwrap(), b"one");
+}

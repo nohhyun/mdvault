@@ -4,7 +4,7 @@
 //! The folder is created if missing and reused if it was generated before.
 
 use mdvault_engine::{LinkKind, Vault, VaultEvent};
-use mdvault_storage::{ContentHash, DiskStorage, MemoryJournal, RelPath};
+use mdvault_storage::{ContentHash, DiskStorage, MemoryRecord, RelPath};
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
@@ -176,7 +176,9 @@ fn main() {
     );
     let vault = Vault::new(
         storage.clone(),
-        Box::new(MemoryJournal::default()),
+        Box::new(MemoryRecord::default()),
+        Box::new(MemoryRecord::default()),
+        None,
         Box::new(|_: VaultEvent| {}),
     );
     vault.load().unwrap();
@@ -253,7 +255,9 @@ fn main() {
     time("open and index", 3, |_| {
         let vault = Vault::new(
             storage.clone(),
-            Box::new(MemoryJournal::default()),
+            Box::new(MemoryRecord::default()),
+            Box::new(MemoryRecord::default()),
+            None,
             Box::new(|_: VaultEvent| {}),
         );
         vault.load().unwrap();

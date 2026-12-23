@@ -71,6 +71,8 @@ export function notice(text: string, { bad, good, detail, action }: NoticeOption
 export interface MenuItem {
   label: string;
   run(): unknown;
+  /** Draws a line above it. */
+  apart?: boolean;
 }
 
 export function contextMenu(e: MouseEvent, items: MenuItem[], failed: (e: unknown) => void): void {
@@ -82,7 +84,7 @@ export function contextMenu(e: MouseEvent, items: MenuItem[], failed: (e: unknow
   };
   const outside = (e: Event) => menu.contains(e.target as Node) || close();
   const escape = (e: KeyboardEvent) => e.key === "Escape" && close();
-  const menu = h("div.menu", { role: "menu" }, ...items.map((item) => h("button", {
+  const menu = h("div.menu", { role: "menu" }, ...items.flatMap((item) => [...(item.apart ? [h("hr")] : []), h("button", {
     role: "menuitem",
     onclick: async () => {
       close();
@@ -92,7 +94,7 @@ export function contextMenu(e: MouseEvent, items: MenuItem[], failed: (e: unknow
         failed(e);
       }
     },
-  }, item.label)));
+  }, item.label)]));
   document.body.append(menu);
   menu.style.left = `${Math.min(e.clientX, innerWidth - menu.offsetWidth - 8)}px`;
   menu.style.top = `${Math.min(e.clientY, innerHeight - menu.offsetHeight - 8)}px`;

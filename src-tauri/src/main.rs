@@ -71,6 +71,8 @@ fn main() {
             commands::quit,
             commands::tree,
             commands::other_files,
+            commands::set_in_vault,
+            commands::removed,
             commands::read_note,
             commands::save_note,
             commands::create_note,

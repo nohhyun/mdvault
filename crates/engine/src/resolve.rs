@@ -1,5 +1,6 @@
 //! Deciding where links lead, and how to write a link to a given file.
 
+use crate::refactor::moved;
 use mdvault_markdown::{Link, LinkStyle, encode_path};
 use mdvault_storage::{FileKind, RelPath};
 use std::collections::HashMap;
@@ -26,6 +27,9 @@ pub struct Names {
     by_path: HashMap<String, Vec<(RelPath, bool)>>,
     /// Keys of full paths, by the key of their last part.
     by_name: HashMap<String, Vec<String>>,
+    /// Files outside the vault, by the key of their path. Only found by links that name them
+    /// directly and lead nowhere else.
+    removed: HashMap<String, RelPath>,
 }
 
 impl Names {
@@ -60,6 +64,22 @@ impl Names {
                 }
             }
         }
+    }
+
+    pub fn insert_removed(&mut self, path: RelPath) {
+        self.removed.insert(key(path.as_str()), path);
+    }
+
+    /// Follows a rename.
+    pub fn move_removed(&mut self, from: &RelPath, to: &RelPath) {
+        for path in std::mem::take(&mut self.removed).into_values() {
+            self.insert_removed(moved(&path, from, to));
+        }
+    }
+
+    fn removed_at(&self, path: &str) -> Option<RelPath> {
+        let mut keys = with_note(&key(path)).into_iter();
+        keys.find_map(|key| self.removed.get(&key).cloned())
     }
 
     /// An exact path: as a file, then as a note without its extension, then as a folder.
@@ -110,10 +130,12 @@ impl Names {
         }
         let exact = exact_paths(source, path, style);
         let found = exact.iter().find_map(|p| self.at(p));
-        found.or_else(|| {
-            let path = path.trim_matches('/');
-            (style.is_wiki() && !has_dots(path)).then(|| self.ending(path))?
-        })
+        found
+            .or_else(|| {
+                let path = path.trim_matches('/');
+                (style.is_wiki() && !has_dots(path)).then(|| self.ending(path))?
+            })
+            .or_else(|| exact.iter().find_map(|p| self.removed_at(p)))
     }
 
     pub fn resolve_link(&self, source: &RelPath, link: &Link) -> Option<RelPath> {
@@ -157,6 +179,11 @@ impl Names {
 /// `..` has no meaning when searching by name, but works from the note's folder.
 fn has_dots(path: &str) -> bool {
     path.split('/').any(|part| part == ".." || part == ".")
+}
+
+/// A path a link names, then the note it can mean.
+pub fn with_note(path: &str) -> [String; 2] {
+    [path.to_owned(), format!("{path}.md")]
 }
 
 /// The places a link names directly, the preferred one first.

@@ -225,12 +225,14 @@ impl Storage for DiskStorage {
                 Some(folder) => format!("{folder}/{name}"),
                 None => name.clone(),
             };
-            // Hidden names are not valid paths, which skips them here.
-            let Ok(path) = RelPath::new(path) else {
-                continue;
-            };
             // The type comes with the listing and costs nothing.
             let is_folder = child.file_type().is_ok_and(|t| t.is_dir());
+            let Ok(path) = RelPath::new(path) else {
+                if is_folder && name.starts_with('.') {
+                    out.hidden.push(name);
+                }
+                continue;
+            };
             if !is_folder && FileKind::of(&path) == FileKind::Other {
                 out.others.push(name);
             } else if let Ok(Some(meta)) = self.visible_meta(&path, &child.path()) {

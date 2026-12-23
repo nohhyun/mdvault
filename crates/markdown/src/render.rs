@@ -8,8 +8,15 @@ use std::collections::HashSet;
 
 /// Answers where a link leads. Implemented by whoever knows the vault.
 pub trait LinkResolver {
-    /// The vault-relative path `path` points to, or `None` if nothing matches.
-    fn resolve(&self, path: &str, style: LinkStyle) -> Option<String>;
+    /// What `path` points to, or `None` if nothing matches.
+    fn resolve(&self, path: &str, style: LinkStyle) -> Option<Target>;
+}
+
+pub struct Target {
+    /// From the vault root.
+    pub path: String,
+    /// It exists, but someone removed it from the vault.
+    pub removed: bool,
 }
 
 pub struct RenderOptions<'a> {
@@ -19,7 +26,8 @@ pub struct RenderOptions<'a> {
 
 /// Renders a note to sanitized HTML.
 ///
-/// - Vault links become `<a class="internal" data-path data-at>`, or `class="unresolved"`.
+/// - Vault links become `<a class="internal" data-path data-at>`, with
+///   `class="removed"` or `class="unresolved"` instead if that applies.
 /// - Top-level blocks and list items carry `data-line` (1-based source line).
 /// - Every `id` is prefixed with `md-`, so notes can't clash with the app's own elements.
 pub fn render(text: &str, links: &dyn LinkResolver, options: &RenderOptions) -> String {
@@ -199,10 +207,10 @@ impl<'a> Writer<'a, '_> {
         }
         let (path, _) = split(&image.dest, image.style);
         match self.links.resolve(&path, image.style) {
-            Some(found) if is_image(&found) => format!(
+            Some(found) if is_image(&found.path) => format!(
                 "<img src=\"{}{}\" alt=\"{alt}\">",
                 self.options.image_base,
-                encode_url(&found)
+                encode_url(&found.path)
             ),
             // An embedded note or PDF is shown as a link.
             _ => format!("{}{alt}</a>", self.vault_link(&image.dest, image.style)),
@@ -219,7 +227,8 @@ impl<'a> Writer<'a, '_> {
             return format!("<a class=\"internal\" href=\"#\"{at}>");
         }
         let (class, shown) = match self.links.resolve(&path, style) {
-            Some(found) => ("internal", found),
+            Some(found) if found.removed => ("removed", found.path),
+            Some(found) => ("internal", found.path),
             None => ("unresolved", path),
         };
         // Decides where a missing note would be created.

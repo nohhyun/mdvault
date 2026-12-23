@@ -10,4 +10,8 @@ ready: boolean, session: Session, interrupted: Interrupted | null,
 /**
  * Why the record of the last rename can't be read, if it can't.
  */
-renameProblem: string | null, };
+renameProblem: string | null, 
+/**
+ * Why the list of what was removed from the vault can't be read, if it can't.
+ */
+choicesProblem: string | null, };

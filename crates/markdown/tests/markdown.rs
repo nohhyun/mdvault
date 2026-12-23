@@ -164,18 +164,21 @@ fn headings_have_unique_slugs() {
 
 struct Known(&'static [&'static str]);
 impl LinkResolver for Known {
-    fn resolve(&self, path: &str, _: LinkStyle) -> Option<String> {
+    fn resolve(&self, path: &str, _: LinkStyle) -> Option<Target> {
         self.0
             .iter()
             .find(|k| **k == path || k.strip_suffix(".md") == Some(path))
-            .map(|k| k.to_string())
+            .map(|k| Target {
+                path: k.to_string(),
+                removed: k.starts_with("old/"),
+            })
     }
 }
 
 fn html(text: &str) -> String {
     render(
         text,
-        &Known(&["a.md", "p q.png", "r.pdf"]),
+        &Known(&["a.md", "p q.png", "r.pdf", "old/b.md"]),
         &RenderOptions {
             image_base: "vault://localhost/1/",
         },
@@ -203,6 +206,10 @@ fn renders_links() {
     has(
         "[[missing]]",
         r##"<a class="unresolved" href="#" data-path="missing" data-kind="wiki">missing</a>"##,
+    );
+    has(
+        "[[old/b]]",
+        r##"<a class="removed" href="#" data-path="old/b.md" data-kind="wiki">old/b</a>"##,
     );
     has(
         "[x](#day-1)",

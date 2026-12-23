@@ -50,6 +50,11 @@ async function open(host: Host, info: VaultInfo): Promise<void> {
   if (!info.ready) count.textContent = "Indexing…";
   document.title = info.name;
   await workbench.start({ api, documents, workbench }, [...features, updates(host)]);
+  if (info.choicesProblem) {
+    workbench.notice("What was removed from this vault is part of it again, as the list can't be read.", {
+      bad: true, detail: info.choicesProblem,
+    });
+  }
   // Measured by scripts/measure.py.
   performance.mark("usable");
 }

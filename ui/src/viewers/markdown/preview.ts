@@ -1,7 +1,7 @@
 import { describe } from "../../api";
 import type { Doc } from "../../documents";
 import { debounce, h } from "../../dom";
-import { type AppContext, parseLocation } from "../../workbench";
+import { type AppContext, parseLocation, title } from "../../workbench";
 import { diagrams } from "./diagrams";
 import { highlight } from "./highlight";
 
@@ -79,6 +79,8 @@ export class Preview {
     try {
       if (link.classList.contains("unresolved") && path) {
         await this.#create(link, path, newTab);
+      } else if (link.classList.contains("removed") && path) {
+        await this.#add(path, newTab);
       } else if (path) {
         await workbench.openFile({ path, at: parseLocation(at), newTab });
       } else if (at) {
@@ -96,6 +98,20 @@ export class Preview {
     } catch (e) {
       workbench.notice(describe(e), { bad: true });
     }
+  }
+
+  /** Offers to add what a link leads to back to the vault. */
+  async #add(path: string, newTab: boolean): Promise<void> {
+    const { api, workbench } = this.ctx;
+    const answer = await workbench.ask({
+      title: `“${title(path)}” isn't part of this vault`,
+      body: [path],
+      buttons: [{ id: "cancel", label: "Cancel" }, { id: "ok", label: "Add to Vault", primary: true }],
+    });
+    if (answer?.button !== "ok") return;
+    await api.setInVault(path, true);
+    await workbench.refreshTree();
+    await workbench.openFile({ path, newTab });
   }
 
   /** Creates the note an unresolved link asks for. */

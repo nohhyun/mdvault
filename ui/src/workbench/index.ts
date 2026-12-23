@@ -67,6 +67,12 @@ export const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastInd
 /** File name for display: notes without their extension. */
 export const title = (path: string) => baseName(path).replace(/\.md$/i, "");
 
+/** At most a few names, to keep a dialog readable. */
+export function some(paths: string[]): string {
+  const shown = paths.slice(0, 5).join(", ");
+  return paths.length > 5 ? `${shown} and ${paths.length - 5} more` : shown;
+}
+
 /** Layout, tabs, commands and shortcuts. Knows nothing about particular features or viewers. */
 export class Workbench extends Emitter<Events> {
   files = new Map<string, Kind>();
@@ -341,6 +347,17 @@ export class Workbench extends Emitter<Events> {
     if (wasActive) await this.#show(Math.min(index, this.#tabs.length - 1));
     this.#drawTabs();
     this.#saveSession();
+  }
+
+  /** Closes the tabs of a file, or of everything in a folder. False if one has to stay open. */
+  async closeTabs(path: string): Promise<boolean> {
+    for (;;) {
+      const index = this.#tabs.findIndex((tab) => tab.path === path || tab.path.startsWith(`${path}/`));
+      const tab = this.#tabs[index];
+      if (!tab) return true;
+      await this.closeTab(index);
+      if (this.#tabs.includes(tab)) return false;
+    }
   }
 
   /** Asks before giving up edits that couldn't be saved. */
