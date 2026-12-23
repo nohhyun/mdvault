@@ -35,13 +35,13 @@ page = open(file["html"]).read()
 expect("web page: no words are missing", missing(html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"</?(em|strong|del|span|code)[^>]*>", "", page.split("<body>")[1])))))
 images = [base64.b64decode(d) for d in re.findall(r'src="data:image/\w+;base64,([^"]+)', page)]
 expect("web page: images are inside", [] if len(images) == 4 and all(png(i) for i in images) else [len(images)])
-drawings = re.findall(r"<svg.*?</svg>", page, re.S)
+drawings = re.findall(r'<div class="diagram"><svg.*?</svg>', page, re.S)
 expect("web page: diagrams are drawn", [] if len(drawings) == 2 and "여행" in drawings[0] else [len(drawings)])
 expect("web page: diagrams are only shapes and text", re.findall(r"<(?:a|image|style|script|foreignObject|animate)\b|\son\w+=|href", "".join(drawings)))
 expect("web page: needs nothing else", re.findall(r'(?:src|srcset)="(?!data:)[^"]*|<script|<link|url\((?!data:)[^)]*|vault:|data-path[^>]*', page))
 expect("web page: formulas are typeset, with their fonts", [] if (page.count('class="katex"'), page.count("url(data:font/woff2")) == (10, 20) else
        [(page.count('class="katex"'), page.count("url(data:font/woff2"))])
-expect("web page: a mistake stays as written, amounts aren't formulas", [t for t in [r"$\nope{1}$", "but $5-$10 or US$5 and US$6."] if t not in page])
+expect("web page: a mistake stays as written, amounts aren't formulas", [t for t in [r"$\nope{1}$", "It costs $5-$10 or US$5 and US$6."] if t not in page])
 
 # ---- Word
 z = zipfile.ZipFile(file["word"])
