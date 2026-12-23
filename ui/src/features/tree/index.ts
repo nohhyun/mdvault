@@ -86,6 +86,8 @@ export const tree: Feature = ({ api, workbench }) => {
       items.push(
         { label: "Rename or Move…", run: () => workbench.run("rename", entry.path) },
         { label: "Show in Finder", run: () => api.reveal(entry.path) },
+        { label: "Copy Path from Vault Root", run: () => navigator.clipboard.writeText(entry.path) },
+        { label: "Copy System Path", run: () => navigator.clipboard.writeText(`${api.info.root}/${entry.path}`) },
         { label: "Move to Trash", run: () => remove(entry) },
       );
     }

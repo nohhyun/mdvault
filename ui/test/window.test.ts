@@ -122,3 +122,28 @@ it("searches and opens at the line", async () => {
   await tick();
   expect(log.at(-1)).toContain('show a.md {"line":1}');
 });
+
+it("copies the path of files and folders, but not of empty space", async () => {
+  const menuOn = (el: Element) => {
+    el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    const labels = [...document.querySelectorAll(".menu button")].map((b) => b.textContent);
+    return labels.filter((label) => label!.startsWith("Copy"));
+  };
+  const copied = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  vault.writeOutside("여행 2025/my plan.md", "");
+  await workbench.openFile({ path: "여행 2025/my plan.md" });
+  for (const path of ["여행 2025", "여행 2025/my plan.md"]) {
+    for (const [label, text] of [["Copy Path from Vault Root", path], ["Copy System Path", `/sample/${path}`]]) {
+      expect(menuOn(document.querySelector(`.row[title="${path}"]`)!)).toHaveLength(2);
+      click(label!);
+      expect(copied).toHaveBeenLastCalledWith(text);
+    }
+  }
+  expect(menuOn(document.querySelector(".tree")!)).toEqual([]);
+
+  copied.mockRejectedValue(new Error("not allowed"));
+  menuOn(document.querySelector(".row")!);
+  click("Copy System Path");
+  await tick();
+  expect(document.querySelector(".notice.bad")!.textContent).toContain("not allowed");
+});
