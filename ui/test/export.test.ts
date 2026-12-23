@@ -5,7 +5,7 @@ import { markdown } from "../src/viewers/markdown";
 import { toHtml } from "../src/viewers/markdown/export/html";
 import { toLatex } from "../src/viewers/markdown/export/latex";
 import { type Block, readNote } from "../src/viewers/markdown/export/model";
-import type { Picture } from "../src/viewers/markdown/export/pictures";
+import { diagramsToImages, loadPictures, type Picture } from "../src/viewers/markdown/export/pictures";
 import { toWord } from "../src/viewers/markdown/export/word";
 import { finishedNote } from "../src/viewers/markdown/note";
 import { Workbench } from "../src/workbench";
@@ -142,4 +142,15 @@ it("exports the current text from the menu", async () => {
   expect(vault.calls.filter((c) => c.startsWith("export"))).toEqual(["export html a", "export word a", "export latex a", "export latexPdf a", "export pdf a"]);
   expect(vault.exported[0]!.text).toContain("edited");
   expect(document.querySelector(".notice")!.textContent).toContain("Exported a.html.");
+});
+
+it("lets go of the images made from diagrams once they're read, even if that fails", async () => {
+  const { note } = read('<div class="diagram"><svg viewBox="0 0 10 20"></svg></div>');
+  const revoked = vi.spyOn(URL, "revokeObjectURL");
+  diagramsToImages(note);
+  const src = note.querySelector("img")!.src;
+  expect(src).toMatch(/^blob:/);
+  vi.spyOn(HTMLImageElement.prototype, "decode").mockRejectedValue(new Error("no pictures here"));
+  await loadPictures(note);
+  expect(revoked.mock.calls).toEqual([[src]]);
 });
