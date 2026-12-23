@@ -223,6 +223,17 @@
     await row("smoke/more.docx");
     if ($('.row[title="smoke/extra.docx"]')) throw new Error("the old name is still there");
   });
+  await step("removes from the vault, and a link adds back", async () => {
+    await invoke("create_note", { vaultId, note: "smoke/old/gone.md", text: "" });
+    await invoke("set_in_vault", { vaultId, item: "smoke/old", included: false });
+    const html = await invoke("render", { vaultId, note: "smoke/links.md", text: "[g](old/gone.md)" });
+    if (!html.includes('class="removed"')) throw new Error(html);
+    await until("no longer in the tree", () => !$('.row[title="smoke/old"]'));
+    await invoke("set_in_vault", { vaultId, item: "smoke/old/gone.md", included: true });
+    await until("shown in a removed folder", () => $('.row.out[title="smoke/old"]'));
+    await invoke("set_in_vault", { vaultId, item: "smoke/old", included: true });
+    await until("back", () => $('.row:not(.out)[title="smoke/old"]'));
+  });
   await step("conflict is offered", async () => {
     type("mine ");
     // The test runner overwrites the file when it sees this note.

@@ -1,7 +1,7 @@
 use mdvault_engine::*;
 use mdvault_markdown::parse;
 use mdvault_storage::{
-    Change, ContentHash, DiskStorage, JournalStore, MemoryJournal, MemoryStorage, RelPath, Storage,
+    Change, ContentHash, DiskStorage, MemoryRecord, MemoryStorage, RecordStore, RelPath, Storage,
 };
 use proptest::prelude::*;
 use std::collections::BTreeMap;
@@ -13,8 +13,8 @@ fn p(path: &str) -> RelPath {
     RelPath::new(path).unwrap()
 }
 
-struct Shared(Arc<MemoryJournal>);
-impl JournalStore for Shared {
+struct Shared(Arc<MemoryRecord>);
+impl RecordStore for Shared {
     fn load(&self) -> io::Result<Option<Vec<u8>>> {
         self.0.load()
     }
@@ -24,29 +24,41 @@ impl JournalStore for Shared {
     fn clear(&self) -> io::Result<()> {
         self.0.clear()
     }
+    fn set_aside(&self) -> io::Result<()> {
+        self.0.set_aside()
+    }
 }
 
 struct Test {
     disk: MemoryStorage,
     vault: Arc<Vault>,
-    journal: Arc<MemoryJournal>,
+    journal: Arc<MemoryRecord>,
+    choices: Arc<MemoryRecord>,
     events: Arc<Mutex<Vec<VaultEvent>>>,
 }
 
-fn open(disk: MemoryStorage, journal: Arc<MemoryJournal>) -> Test {
+fn open(disk: MemoryStorage, journal: Arc<MemoryRecord>) -> Test {
+    open_with(disk, journal, Arc::default())
+}
+
+fn open_with(disk: MemoryStorage, journal: Arc<MemoryRecord>, choices: Arc<MemoryRecord>) -> Test {
     let events: Arc<Mutex<Vec<VaultEvent>>> = Arc::default();
     let sink = events.clone();
     let vault = Vault::new(
         Arc::new(disk.clone()),
         Box::new(Shared(journal.clone())),
+        Box::new(Shared(choices.clone())),
+        None,
         Box::new(move |e| sink.lock().unwrap().push(e)),
     );
+    vault.read_choices().unwrap();
     vault.load().unwrap();
     events.lock().unwrap().clear();
     Test {
         disk,
         vault,
         journal,
+        choices,
         events,
     }
 }
@@ -252,6 +264,107 @@ fn links_to_other_files_are_shown_as_soon_as_they_work() {
     assert_eq!(t.events(), []);
 }
 
+#[test]
+fn folders_can_be_removed_and_added_back() {
+    let t = test(&[
+        ("a.md", "[o](old/plan.md) [[plan]] [n](node_modules/x/y.md)"),
+        ("old/plan.md", "word"),
+        ("old/keep/b.md", "word"),
+        ("node_modules/x/y.md", "word"),
+        ("node_modules/z.md", "word"),
+    ]);
+    let found = || {
+        let notes = t.vault.search("word").unwrap().unwrap().notes;
+        notes.into_iter().map(|n| n.path).collect::<Vec<_>>()
+    };
+    let html = |text: &str| t.vault.render(&p("a.md"), text, "");
+    let set = |path: &str, included| t.vault.set_in_vault(&p(path), included).unwrap();
+    let out = |folder: Option<&str>| -> Vec<_> {
+        let files = t.vault.other_files(folder.map(p).as_ref()).unwrap();
+        files.into_iter().map(|f| (f.path, f.out)).collect()
+    };
+    assert_eq!(found(), ["old/keep/b.md", "old/plan.md"]);
+    assert_eq!(out(None), [("node_modules".into(), Some(Out::Automatic))]);
+    assert!(html("[n](node_modules/x/y.md)").contains("class=\"removed\""));
+
+    set("old", false);
+    assert!(t.events().contains(&VaultEvent::TreeChanged));
+    assert_eq!(found(), [""; 0]);
+    assert!(html("[o](old/plan.md)").contains("class=\"removed\""));
+    assert!(html("[[plan]]").contains("class=\"unresolved\""));
+    assert_eq!(t.vault.removed(), ["old"]);
+    // What happens there doesn't matter, except to the folder itself.
+    t.disk.write_outside(&p("old/new.md"), Some(b"word"));
+    assert_eq!(t.events(), []);
+
+    // Single items in it can be part of the vault.
+    set("old/keep", true);
+    set("node_modules/x/y.md", true);
+    assert_eq!(found(), ["node_modules/x/y.md", "old/keep/b.md"]);
+    let folders: Vec<_> = t
+        .vault
+        .tree()
+        .into_iter()
+        .filter(|e| e.out.is_some())
+        .collect();
+    assert_eq!(paths(folders), ["node_modules", "node_modules/x", "old"]);
+    t.disk.write_outside(&p("old/keep/c.md"), Some(b"word"));
+    assert_eq!(found().len(), 3);
+    assert_eq!(
+        out(Some("old")),
+        [
+            ("old/new.md".into(), Some(Out::Removed)),
+            ("old/plan.md".into(), Some(Out::Removed))
+        ]
+    );
+    set("old", true);
+    assert_eq!(found().len(), 5);
+}
+
+#[test]
+fn new_and_renamed_items_stay_in_the_vault() {
+    let t = test(&[
+        ("a.md", "[b](x/old/b.md)"),
+        ("x/c.md", ""),
+        ("x/old/b.md", ""),
+    ]);
+    t.vault.set_in_vault(&p("x/old"), false).unwrap();
+    // Removed notes stay removed, and links to them still work.
+    t.rename("x", "target");
+    assert_eq!(t.text("a.md"), "[b](target/old/b.md)");
+    let tree = ["a.md", "target", "target/c.md"];
+    assert_eq!(paths(t.vault.tree()), tree);
+    assert_eq!(t.vault.removed(), ["target/old"]);
+    assert!(matches!(
+        t.vault.plan_rename(&p("target/old"), &p("y")),
+        Err(Error::Removed(_))
+    ));
+    t.vault.create_note(&p("target/old/new.md"), "").unwrap();
+    assert!(paths(t.vault.tree()).contains(&"target/old/new.md".into()));
+    t.vault.undo_rename().unwrap();
+    assert_eq!(t.vault.removed(), ["x/old"]);
+}
+
+#[test]
+fn unreadable_choices_are_set_aside() {
+    let choices = Arc::new(MemoryRecord::default());
+    choices.store(br#"{"format":2}"#).unwrap();
+    let record = || Box::new(MemoryRecord::default());
+    let disk = Arc::new(MemoryStorage::new([("a.md", "")]));
+    let on_event = Box::new(|_| {});
+    let vault = Vault::new(
+        disk,
+        record(),
+        Box::new(Shared(choices.clone())),
+        None,
+        on_event,
+    );
+    assert!(vault.read_choices().is_err());
+    vault.load().unwrap();
+    assert_eq!(paths(vault.tree()), ["a.md"]);
+    assert_eq!(choices.load().unwrap(), None);
+}
+
 /// The index left them out, but a link to one must not end up leading to another.
 #[test]
 fn renames_tell_other_files_of_the_same_name_apart() {
@@ -379,7 +492,7 @@ fn interrupted_renames_can_be_finished_or_undone() {
             for note in ["b.md", "c.md"].iter().take(left) {
                 disk.write_outside(&p(note), Some(finished[*note].as_bytes()));
             }
-            let journal = Arc::new(MemoryJournal::default());
+            let journal = Arc::new(MemoryRecord::default());
             journal.store(record.as_bytes()).unwrap();
             let t = open(disk, journal);
             assert!(t.vault.interrupted_rename().unwrap().is_some());
@@ -408,7 +521,7 @@ fn rename_records_of_other_versions() {
     let files = [("a.md", ""), ("b.md", "[[a]]")];
     // As written by version 0.1, without a format.
     let old = r#"{"from":"a.md","to":"c.md","done":false,"notes":[{"path":"b.md","before":"[[a]]","after":"[[c]]"}]}"#;
-    let journal = Arc::new(MemoryJournal::default());
+    let journal = Arc::new(MemoryRecord::default());
     journal.store(old.as_bytes()).unwrap();
     let t = open(MemoryStorage::new(files), journal);
     t.vault.forget_rename().unwrap();
@@ -418,7 +531,7 @@ fn rename_records_of_other_versions() {
 
     // Neither lost nor replaced until it's given up.
     for unreadable in [r#"{"format":2,"what":"else"}"#, "damaged"] {
-        let journal = Arc::new(MemoryJournal::default());
+        let journal = Arc::new(MemoryRecord::default());
         journal.store(unreadable.as_bytes()).unwrap();
         let t = open(MemoryStorage::new(files), journal);
         assert!(matches!(
@@ -543,9 +656,13 @@ fn targets(
     vault: &Vault,
     files: &BTreeMap<String, String>,
 ) -> BTreeMap<String, Vec<Option<String>>> {
-    // Ask the vault itself, through the rendered links.
+    // Ask the vault itself, through the rendered links. Removed notes are left alone.
     let mut out = BTreeMap::new();
-    for (path, text) in files.iter().filter(|(p, _)| p.ends_with(".md")) {
+    let notes = paths(vault.tree())
+        .into_iter()
+        .filter(|p| p.ends_with(".md"));
+    for path in notes {
+        let text = &files[&path];
         assert_eq!(
             parse(text).links.len(),
             text.matches("[t]").count() + text.matches("[i]").count() + text.matches("[[").count()
@@ -553,7 +670,7 @@ fn targets(
         );
         let mut found = Vec::new();
         for line in text.lines() {
-            let html = vault.render(&p(path), line, "vault://");
+            let html = vault.render(&p(&path), line, "vault://");
             let after = |mark: &str| {
                 html.split_once(mark)
                     .map(|(_, r)| r.split('"').next().unwrap().to_owned())
@@ -563,7 +680,7 @@ fn targets(
                 false => after("data-path=\"").or_else(|| after("src=\"vault://")),
             });
         }
-        out.insert(path.clone(), found);
+        out.insert(path, found);
     }
     out
 }
@@ -576,6 +693,7 @@ proptest! {
         from in 0..PATHS.len() + 2,
         to in 0..TARGETS.len(),
         typed in proptest::bool::ANY,
+        removed in proptest::option::of(0..PATHS.len() + 2),
     ) {
         let disk = MemoryStorage::default();
         for (path, links) in &notes {
@@ -583,7 +701,14 @@ proptest! {
             let text = if PATHS[*path].ends_with(".md") { text.join("\n") } else { String::new() };
             let _ = disk.create_file(&p(PATHS[*path]), text.as_bytes());
         }
-        let from = PATHS.get(from).copied().unwrap_or(["x", "x/y"][from.saturating_sub(PATHS.len()).min(1)]);
+        let item = |i: usize| PATHS.get(i).copied().unwrap_or(["x", "x/y"][i.saturating_sub(PATHS.len()).min(1)]);
+        let from = item(from);
+        let choices = Arc::new(MemoryRecord::default());
+        if let Some(removed) = removed {
+            let t = open_with(disk.copy(), Arc::default(), choices.clone());
+            let _ = t.vault.set_in_vault(&p(item(removed)), false);
+        }
+        let chosen = choices.load().unwrap();
         let to = if from.ends_with(".md") {
             TARGETS[to]
         } else if from.ends_with(".png") {
@@ -595,13 +720,14 @@ proptest! {
             "z/moved"
         };
         let before = disk.files();
-        let targets_before = targets(&open(disk.copy(), Arc::default()).vault, &before);
+        let fresh = |disk: &MemoryStorage| open_with(disk.copy(), Arc::default(), choices.clone());
+        let targets_before = targets(&fresh(&disk).vault, &before);
         // The links may all have been typed since the vault was opened.
         let notes = before.iter().filter(|(path, _)| typed && path.ends_with(".md"));
         for (path, _) in notes.clone() {
             disk.write_outside(&p(path), Some(b""));
         }
-        let t = open(disk, Arc::default());
+        let t = open_with(disk, Arc::default(), choices.clone());
         for (path, text) in notes {
             t.save(path, text);
         }
@@ -631,18 +757,24 @@ proptest! {
         prop_assert_eq!(wrong, unfixable, "{} -> {}\n{:?}\n{:?}", from, to, before, t.disk.files());
 
         // The index updated along the way matches one built from scratch.
-        let fresh = open(t.disk.clone(), Arc::default());
-        prop_assert_eq!(targets(&fresh.vault, &t.disk.files()), targets_after);
-        prop_assert_eq!(fresh.vault.tree(), t.vault.tree());
+        let after = fresh(&t.disk);
+        prop_assert_eq!(targets(&after.vault, &t.disk.files()), targets_after);
+        prop_assert_eq!(after.vault.tree(), t.vault.tree());
 
         t.vault.undo_rename().unwrap();
         prop_assert_eq!(t.disk.files(), before);
+        prop_assert_eq!(fresh(&t.disk).vault.tree(), t.vault.tree());
+        if chosen.is_some() {
+            prop_assert_eq!(choices.load().unwrap(), chosen);
+        }
     }
 }
 
 // ---- Property test: following changes leads to the same index as starting over.
 
-const PLACES: &[&str] = &["a", "A", "b", "a/c", "b/c", "a/c/d", "b/a"];
+const PLACES: &[&str] = &[
+    "a", "A", "b", "a/c", "b/c", "a/c/d", "b/a", "target", "target/a",
+];
 const NAMES: &[&str] = &["n.md", "N.md", "r.docx", "p.png"];
 
 #[derive(Debug, Clone)]
@@ -737,9 +869,11 @@ proptest! {
     #[test]
     fn following_changes_equals_starting_over(
         batches in proptest::collection::vec(proptest::collection::vec(outside(), 1..5), 1..6),
+        choices in proptest::collection::vec((0..PLACES.len(), proptest::bool::ANY), 0..4),
     ) {
         let t = test(&[("hub.md", "[[r.docx]]\n[[n]]\n[[c/n]]\n[t](a/c/r.docx)\n[t](a/c)\n![[p.png]]")]);
         let mut size = 0;
+        let mut choices = choices.into_iter();
         for batch in &batches {
             let mut named = Vec::new();
             for change in batch {
@@ -749,8 +883,11 @@ proptest! {
             named.sort();
             named.dedup();
             t.disk.report(Change::Paths(named));
+            if let Some((place, included)) = choices.next() {
+                let _ = t.vault.set_in_vault(&p(PLACES[place]), included);
+            }
 
-            let fresh = open(t.disk.copy(), Arc::default());
+            let fresh = open_with(t.disk.copy(), Arc::default(), t.choices.clone());
             prop_assert_eq!(t.vault.tree(), fresh.vault.tree());
             let files = t.disk.files();
             prop_assert_eq!(targets(&t.vault, &files), targets(&fresh.vault, &files));
@@ -768,8 +905,8 @@ fn folder_changes_on_disk_are_followed() {
     std::fs::write(at("old/deep/a.md"), "[[r.docx]]").unwrap();
     let load = || {
         let disk = DiskStorage::open(&root, &dir.path().join("data")).unwrap();
-        let journal = Box::new(MemoryJournal::default());
-        let vault = Vault::new(Arc::new(disk), journal, Box::new(|_| {}));
+        let record = || Box::new(MemoryRecord::default());
+        let vault = Vault::new(Arc::new(disk), record(), record(), None, Box::new(|_| {}));
         vault.load().unwrap();
         vault
     };

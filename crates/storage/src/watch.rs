@@ -12,8 +12,6 @@ use std::time::{Duration, Instant};
 const QUIET: Duration = Duration::from_millis(100);
 /// ...or once the first event has waited this long.
 const LONGEST: Duration = Duration::from_millis(500);
-/// Beyond this many paths, a fresh scan is cheaper.
-const MANY: usize = 2000;
 
 pub fn watch(root: &Path, on_change: ChangeHandler) -> Result<WatchGuard> {
     let (send, receive) = channel::<notify::Result<Event>>();
@@ -82,7 +80,7 @@ impl Batch {
     }
 
     fn finish(self) -> Option<Change> {
-        if self.rescan || self.paths.len() > MANY {
+        if self.rescan {
             Some(Change::Rescan)
         } else if self.paths.is_empty() {
             None

@@ -166,3 +166,53 @@ it("copies the path of files and folders, but not of empty space", async () => {
   await tick();
   expect(document.querySelector(".notice.bad")!.textContent).toContain("not allowed");
 });
+
+it("removes from the vault and adds back", async () => {
+  const names = () => [...document.querySelectorAll(".row .name")].map((el) => el.textContent);
+  const menuOn = (path: string) => {
+    document.querySelector(".menu")?.remove();
+    document.querySelector(`.row[title="${path}"]`)!
+      .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    return [...document.querySelectorAll(".menu button")].map((b) => b.textContent);
+  };
+  await workbench.openFile({ path: "a.md" });
+  await workbench.openFile({ path: "x/plan.md", newTab: true });
+  documents.find("x/plan.md")!.edited(() => "last words");
+  menuOn("x");
+  click("Remove from Vault");
+  await tick();
+  // Saved and closed first.
+  expect(vault.files.get("x/plan.md")).toBe("last words");
+  expect(tabs()).toEqual(["a"]);
+  expect(names()).toEqual(["y", "a", "r.zip"]);
+
+  menuOn("a.md");
+  click("Show Removed Items");
+  expect(names()).toEqual(["x", "y", "a", "r.zip"]);
+  expect(menuOn("x")).toEqual([
+    "Add to Vault", "Show in Finder", "Copy Path from Vault Root", "Copy System Path", "Hide Removed Items", "Show Hidden Folders",
+  ]);
+  click("Show Hidden Folders");
+  expect(menuOn(".git")).toEqual(["Copy Path from Vault Root", "Copy System Path", "Hide Removed Items", "Hide Hidden Folders"]);
+  click("Hide Hidden Folders");
+
+  click("Undo");
+  await tick();
+  expect(menuOn("x")).toContain("Remove from Vault");
+});
+
+it("says what a rename or the Trash does to removed items", async () => {
+  await vault.setInVault("y/plan.md", false);
+  await tick();
+  void workbench.run("rename", "a.md");
+  await tick();
+  document.querySelector<HTMLInputElement>("dialog input")!.value = "b.md";
+  click("Rename");
+  await tick();
+  expect(document.querySelector(".notice .detail")!.textContent).toContain("removed from the vault weren't checked");
+
+  document.querySelector('.row[title="y"]')!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  click("Move to Trash");
+  await tick();
+  expect(document.querySelector("dialog")!.textContent).toContain("includes what was removed from the vault: y/plan.md");
+});

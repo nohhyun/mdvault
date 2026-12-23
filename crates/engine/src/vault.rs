@@ -1,16 +1,17 @@
 use crate::index::{Index, Note, link_key};
 use crate::refactor::{self, JOURNAL_FORMAT, Journal, JournalNote, Plan, moved};
-use crate::resolve::{WrittenAs, exact_paths, join};
+use crate::resolve::{WrittenAs, exact_paths, join, with_note};
+use crate::scope::Scope;
 use crate::walk::Walk;
 use crate::{
-    Error, Interrupted, Kind, LinkKind, LinkSuggestion, NoteMatches, NoteText, RenamePreview,
+    Error, Interrupted, Kind, LinkKind, LinkSuggestion, NoteMatches, NoteText, Out, RenamePreview,
     RenameResult, Result, SaveResult, SearchResult, TextFormat, TreeEntry, VaultEvent, search,
     text,
 };
-use mdvault_markdown::{LinkResolver, LinkStyle, RenderOptions, render};
+use mdvault_markdown::{LinkResolver, LinkStyle, RenderOptions, Target, render};
 use mdvault_storage::{
-    Change, ContentHash, Error as StorageError, FileEntry, FileKind, JournalStore, ReadMode,
-    RelPath, SaveOutcome, Storage, WatchGuard,
+    Change, ContentHash, Error as StorageError, FileEntry, FileKind, Listing, ReadMode,
+    RecordStore, RelPath, SaveOutcome, Storage, WatchGuard,
 };
 use rayon::prelude::*;
 use std::collections::{BTreeSet, HashSet};
@@ -21,11 +22,18 @@ pub type EventHandler = Box<dyn Fn(VaultEvent) + Send + Sync>;
 
 const RECENT: usize = 30;
 
+/// Beyond this many changed paths, looking at everything is cheaper.
+const MANY: usize = 2000;
+
 /// One open vault. Owns all state that belongs to it.
 pub struct Vault {
     storage: Arc<dyn Storage>,
-    journal: Box<dyn JournalStore>,
+    journal: Box<dyn RecordStore>,
+    /// Where `scope` is kept.
+    choices: Box<dyn RecordStore>,
     on_event: EventHandler,
+    /// What belongs to the vault. Changes only while `writing` is held.
+    scope: Mutex<Arc<Scope>>,
     index: RwLock<Index>,
     ready: AtomicBool,
     /// Held while comparing the index with the disk. Taken before `writing`.
@@ -45,7 +53,11 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn tree_entry(file: &FileEntry) -> TreeEntry {
+fn is_folder(file: &FileEntry) -> bool {
+    file.kind == FileKind::Folder
+}
+
+fn tree_entry(file: &FileEntry, out: Option<Out>) -> TreeEntry {
     TreeEntry {
         path: file.path.to_string(),
         kind: match file.kind {
@@ -57,6 +69,7 @@ fn tree_entry(file: &FileEntry) -> TreeEntry {
             FileKind::Other => Kind::Other,
         },
         downloaded: file.downloaded,
+        out,
     }
 }
 
@@ -77,15 +90,20 @@ fn newly_linked(source: &RelPath, note: &Note, old: Option<&Note>) -> Vec<RelPat
 
 impl Vault {
     /// Usable for reading and saving right away. Call `load` to build the index.
+    /// `library` is where the user's `Library` folder is, if it's in the vault.
     pub fn new(
         storage: Arc<dyn Storage>,
-        journal: Box<dyn JournalStore>,
+        journal: Box<dyn RecordStore>,
+        choices: Box<dyn RecordStore>,
+        library: Option<RelPath>,
         on_event: EventHandler,
     ) -> Arc<Self> {
         Arc::new(Self {
             storage,
             journal,
+            choices,
             on_event,
+            scope: Mutex::new(Arc::new(Scope::new(library))),
             index: RwLock::default(),
             ready: AtomicBool::new(false),
             refreshing: Mutex::new(()),
@@ -107,6 +125,10 @@ impl Vault {
         self.index.write().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn scope(&self) -> Arc<Scope> {
+        lock(&self.scope).clone()
+    }
+
     pub fn is_ready(&self) -> bool {
         self.ready.load(Ordering::Acquire)
     }
@@ -121,6 +143,50 @@ impl Vault {
 
     // ---- Keeping up with the disk
 
+    /// Reads what was removed from the vault. Call it before `load`. If the record can't be
+    /// used it's kept elsewhere, and everything is part of the vault again.
+    pub fn read_choices(&self) -> std::result::Result<(), String> {
+        let mut scope = Scope::clone(&self.scope());
+        let record = self.choices.load().map_err(|e| e.to_string());
+        let read = record.and_then(|r| r.map_or(Ok(()), |r| scope.read(&r)));
+        match read {
+            Ok(()) => *lock(&self.scope) = Arc::new(scope),
+            Err(_) => drop(self.choices.set_aside()),
+        }
+        read
+    }
+
+    /// Needs `writing`.
+    fn change_scope(&self, change: impl FnOnce(&mut Scope)) -> Result<()> {
+        let old = self.scope();
+        let mut new = Scope::clone(&old);
+        change(&mut new);
+        if new != *old {
+            self.choices.store(&new.record()).map_err(Error::Choices)?;
+            *lock(&self.scope) = Arc::new(new);
+        }
+        Ok(())
+    }
+
+    /// Adds something to the vault or removes it. Nothing on disk changes.
+    pub fn set_in_vault(&self, path: &RelPath, included: bool) -> Result<()> {
+        // Also waits until everything has been loaded.
+        let _refreshing = lock(&self.refreshing);
+        let _writing = lock(&self.writing);
+        let found = self.storage.stat(path)?;
+        let found = found.ok_or_else(|| StorageError::NotFound(path.clone()))?;
+        self.change_scope(|scope| scope.set(&found.path, is_folder(&found), included))?;
+        self.refresh_paths(&[found.path], true);
+        Ok(())
+    }
+
+    /// What someone removed from the vault and still exists.
+    pub fn removed(&self) -> Vec<String> {
+        let removed = self.scope().removed().into_iter();
+        let existing = removed.filter(|p| matches!(self.storage.stat(p), Ok(Some(_))));
+        existing.map(|p| p.to_string()).collect()
+    }
+
     /// Starts watching and builds the index. Slow: call it from a background thread.
     pub fn load(self: &Arc<Self>) -> Result<()> {
         let refreshing = lock(&self.refreshing);
@@ -133,7 +199,7 @@ impl Vault {
         }))?;
         *lock(&self.watcher) = Some(guard);
 
-        let walk = Walk::below(&*self.storage, None)?;
+        let walk = Walk::below(&*self.storage, &self.scope(), None)?;
         // The tree can be shown before any note has been read.
         {
             let mut index = self.index_mut();
@@ -186,19 +252,26 @@ impl Vault {
     fn on_change(&self, change: Change) {
         let _refreshing = lock(&self.refreshing);
         let _writing = lock(&self.writing);
-        match change {
-            Change::Paths(paths) => self.refresh_paths(&paths, true),
-            // If the vault can't be read right now, keep what we know.
-            Change::Rescan => drop(self.rescan(None)),
+        if let Change::Paths(mut paths) = change {
+            // Programs can be very busy in folders that are left out.
+            let scope = self.scope();
+            paths.retain(|p| scope.concerns(p));
+            if paths.len() <= MANY {
+                return self.refresh_paths(&paths, true);
+            }
         }
+        // If the vault can't be read right now, keep what we know.
+        let _ = self.rescan(None);
     }
 
     /// Looks again at a few paths, and at everything in the folders among them.
     /// Needs `writing`.
     fn refresh_paths(&self, paths: &[RelPath], announce: bool) {
+        let scope = self.scope();
         let mut walk = Walk::default();
         let mut gone = BTreeSet::new();
         let mut folders: Vec<RelPath> = Vec::new();
+        // Files that the index doesn't know. The tree may be showing them.
         let mut others = Vec::new();
         // In order, so that a folder comes before what's in it.
         for path in paths.iter().collect::<BTreeSet<_>>() {
@@ -210,11 +283,14 @@ impl Vault {
             };
             let index = self.index();
             gone.extend(index.below(path).map(|f| f.path.clone()));
-            let is_folder = |f: &FileEntry| f.kind == FileKind::Folder;
-            let was = index.files.get(path);
-            if FileKind::of(path) == FileKind::Other
-                && !was.into_iter().chain(&found).any(is_folder)
-            {
+            let tracked = match &found {
+                Some(f) => f.kind != FileKind::Other && scope.includes(path, is_folder(f)),
+                None => index
+                    .files
+                    .get(path)
+                    .is_some_and(|f| f.kind != FileKind::Other),
+            };
+            if !tracked {
                 others.push(path);
             }
             let Some(mut entry) = found else {
@@ -223,6 +299,7 @@ impl Vault {
             // The folders above it may be new too.
             let mut top = entry.path.clone();
             while let Some(parent) = top.parent()
+                && scope.includes(&parent, true)
                 && !index.files.get(&parent).is_some_and(is_folder)
             {
                 top = parent;
@@ -238,11 +315,13 @@ impl Vault {
                 gone.extend(index.below(&entry.path).map(|f| f.path.clone()));
                 drop(index);
                 if entry.downloaded {
-                    walk.add_below(&*self.storage, &entry.path);
+                    walk.add_below(&*self.storage, &scope, &entry.path);
                 }
                 folders.push(entry.path.clone());
             }
-            walk.add(entry);
+            if scope.includes(&entry.path, is_folder(&entry)) {
+                walk.add(entry);
+            }
         }
         self.update(gone, walk, !folders.is_empty(), announce);
         if announce {
@@ -257,7 +336,7 @@ impl Vault {
     /// Compares the whole vault with the index. Files called `name` are added even if nothing
     /// links to them. Needs `writing`.
     fn rescan(&self, name: Option<&str>) -> Result<()> {
-        let walk = Walk::below(&*self.storage, None)?;
+        let walk = Walk::below(&*self.storage, &self.scope(), None)?;
         let wanted = name.map(link_key);
         let named = wanted.map(|key| walk.others(|n| link_key(n) == key));
         self.index_mut().forget_left_out();
@@ -342,6 +421,8 @@ impl Vault {
     fn track_others(&self, walk: &Walk, mut linked: Vec<RelPath>) -> bool {
         {
             let index = self.index();
+            let scope = self.scope();
+            linked.retain(|path| scope.includes(path, false));
             linked.extend(walk.others(|name| index.is_linked(name)));
         }
         let found: Vec<_> = linked.par_iter().filter_map(|p| self.other(p)).collect();
@@ -371,22 +452,63 @@ impl Vault {
 
     // ---- Files
 
-    /// Every folder, and every file that mdvault can show.
+    /// Every folder, and every file that mdvault can show. Folders that aren't part of the
+    /// vault are there if something in them is.
     pub fn tree(&self) -> Vec<TreeEntry> {
+        let scope = self.scope();
         let index = self.index();
         let files = index.files.values().filter(|f| f.kind != FileKind::Other);
-        files.map(tree_entry).collect()
+        let mut tree: Vec<_> = files.clone().map(|f| tree_entry(f, None)).collect();
+        if !scope.islands(None).is_empty() {
+            let mut above = BTreeSet::new();
+            for file in files {
+                let mut folder = file.path.parent();
+                while let Some(path) = folder
+                    && !index.files.contains_key(&path)
+                {
+                    folder = path.parent();
+                    above.insert(path);
+                }
+            }
+            tree.extend(above.into_iter().map(|path| TreeEntry {
+                path: path.to_string(),
+                kind: Kind::Folder,
+                downloaded: true,
+                out: scope.out(&path, true),
+            }));
+        }
+        tree
     }
 
-    /// The files in a folder that aren't part of `tree`. `None` is the top level.
+    /// What is in a folder but not part of the vault, and files that mdvault can't show.
+    /// `None` is the top level.
     pub fn other_files(&self, folder: Option<&RelPath>) -> Result<Vec<TreeEntry>> {
-        let names = self.storage.list(folder)?.others;
-        let paths = names.par_iter().filter_map(|name| match folder {
-            Some(folder) => RelPath::new(format!("{folder}/{name}")).ok(),
-            None => RelPath::new(name).ok(),
+        let scope = self.scope();
+        let Listing {
+            entries,
+            others,
+            hidden,
+        } = self.storage.list(folder)?;
+        let path = |name: &String| match folder {
+            Some(folder) => format!("{folder}/{name}"),
+            None => name.clone(),
+        };
+        let others = others.par_iter().filter_map(|name| {
+            let file = self.other(&RelPath::new(path(name)).ok()?)?;
+            Some(tree_entry(&file, scope.out(&file.path, false)))
         });
-        let files = paths.filter_map(|path| self.other(&path));
-        Ok(files.map(|f| tree_entry(&f)).collect())
+        let mut files: Vec<_> = others.collect();
+        files.extend(entries.iter().filter_map(|f| {
+            let out = scope.out(&f.path, is_folder(f))?;
+            Some(tree_entry(f, Some(out)))
+        }));
+        files.extend(hidden.iter().map(|name| TreeEntry {
+            path: path(name),
+            kind: Kind::Folder,
+            downloaded: true,
+            out: Some(Out::Hidden),
+        }));
+        Ok(files)
     }
 
     /// Reads a note for the editor, downloading it if needed.
@@ -448,6 +570,14 @@ impl Vault {
     ) -> Result<()> {
         let _writing = lock(&self.writing);
         write()?;
+        // Something made here belongs to the vault, wherever it is.
+        if let Some(made) = self.storage.stat(path)? {
+            self.change_scope(|scope| {
+                if !scope.includes(path, is_folder(&made)) {
+                    scope.set(path, is_folder(&made), true);
+                }
+            })?;
+        }
         if self.ready.load(Ordering::Acquire) {
             self.refresh_paths(std::slice::from_ref(path), true);
         } else {
@@ -459,20 +589,42 @@ impl Vault {
     // ---- Links
 
     pub fn render(&self, source: &RelPath, note: &str, image_base: &str) -> String {
-        struct Resolver<'a>(&'a Index, &'a RelPath);
+        struct Resolver<'a>(&'a Vault, &'a Index, &'a RelPath);
         impl LinkResolver for Resolver<'_> {
-            fn resolve(&self, path: &str, style: LinkStyle) -> Option<String> {
-                self.0
-                    .names
-                    .resolve(self.1, path, style)
-                    .map(|p| p.to_string())
+            fn resolve(&self, path: &str, style: LinkStyle) -> Option<Target> {
+                let Self(vault, index, source) = self;
+                let found = index.names.resolve(source, path, style);
+                let removed = found.is_none();
+                let found = found.or_else(|| vault.removed_target(source, path, style));
+                found.map(|path| Target {
+                    path: path.to_string(),
+                    removed,
+                })
             }
         }
         render(
             note,
-            &Resolver(&self.index(), source),
+            &Resolver(self, &self.index(), source),
             &RenderOptions { image_base },
         )
+    }
+
+    /// Something that isn't part of the vault, but exists where a link says. Looked up when
+    /// needed, as nothing keeps track of it.
+    fn removed_target(&self, source: &RelPath, path: &str, style: LinkStyle) -> Option<RelPath> {
+        if path.is_empty() {
+            return None;
+        }
+        let scope = self.scope();
+        let exact = exact_paths(source, path, style);
+        let paths = exact.iter().flat_map(|p| with_note(p));
+        let mut out = paths
+            .flat_map(RelPath::new)
+            .filter(|p| !scope.includes(p, true));
+        out.find_map(|p| {
+            let found = self.storage.stat(&p).ok()??;
+            (!scope.includes(&found.path, is_folder(&found))).then_some(found.path)
+        })
     }
 
     pub fn backlinks(&self, path: &RelPath) -> Result<Vec<NoteMatches>> {
@@ -575,6 +727,9 @@ impl Vault {
         // What is really there counts, as the index leaves out files of other kinds.
         let found = self.storage.stat(from)?.filter(|e| e.path == *from);
         let found = found.ok_or_else(|| StorageError::NotFound(from.clone()))?;
+        if !self.scope().includes(from, is_folder(&found)) {
+            return Err(Error::Removed(from.clone()));
+        }
         if from != to && from.contains(to) {
             return Err(StorageError::InvalidPath(to.to_string()).into());
         }
@@ -592,7 +747,17 @@ impl Vault {
         let index = self.index();
         let mut moving = vec![(found.path, found.kind)];
         moving.extend(index.below(from).map(|f| (f.path.clone(), f.kind)));
-        let plan = refactor::plan(&index, &moving, from, to);
+        let mut names = index.names.clone();
+        for (source, note) in &index.notes {
+            for link in &note.links {
+                if index.names.resolve_link(source, link).is_none()
+                    && let Some(path) = self.removed_target(source, &link.path, link.style)
+                {
+                    names.insert_removed(path);
+                }
+            }
+        }
+        let plan = refactor::plan(&index, &names, &moving, from, to);
         let id = self.next_plan.fetch_add(1, Ordering::Relaxed);
         let preview = RenamePreview {
             id,
@@ -628,6 +793,10 @@ impl Vault {
                 // Changed since the plan was made.
                 None => skipped.push(moved(&edit.path, &plan.from, &plan.to).to_string()),
             }
+        }
+        if self.storage.stat(&plan.to)?.is_none() {
+            // Choices about something that is gone.
+            self.change_scope(|scope| drop(scope.take(&plan.to)))?;
         }
         let journal = Journal {
             format: JOURNAL_FORMAT,
@@ -740,6 +909,8 @@ impl Vault {
             list.push(path.to_string());
             ok
         });
+        let (old, new) = if forward { (from, to) } else { (to, from) };
+        self.change_scope(|scope| scope.rename(&old, &new))?;
         if forward {
             journal.done = true;
             self.store(&journal)?;
@@ -748,7 +919,6 @@ impl Vault {
                 .clear()
                 .map_err(|e| Error::Journal(e.to_string()))?;
         }
-        let (old, new) = if forward { (from, to) } else { (to, from) };
         for path in lock(&self.recent).iter_mut() {
             *path = moved(path, &old, &new);
         }

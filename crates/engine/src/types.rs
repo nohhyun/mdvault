@@ -21,6 +21,20 @@ pub struct TreeEntry {
     pub path: String,
     pub kind: Kind,
     pub downloaded: bool,
+    /// Why it isn't part of the vault, if it isn't.
+    pub out: Option<Out>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum Out {
+    /// Someone removed it, or a folder it's in.
+    Removed,
+    /// Folders like this are left out unless someone adds them.
+    Automatic,
+    /// Hidden folders can't be added.
+    Hidden,
 }
 
 /// What must be put back when saving, so that untouched content keeps its exact bytes.

@@ -23,6 +23,7 @@ export type {
 };
 export type { FailureCode } from "./types/FailureCode";
 export type { Kind } from "./types/Kind";
+export type { Out } from "./types/Out";
 export type { Snippet } from "./types/Snippet";
 
 /** The app itself, apart from any vault. */
@@ -53,10 +54,15 @@ export interface Api {
   readonly info: VaultInfo;
   onEvent(handler: (event: VaultEvent) => void): void;
   saveSession(session: Session): Promise<void>;
-  /** Folders, and the files that mdvault can show. */
+  /** Folders, and the files that mdvault can show. Also folders that aren't part of the vault,
+   *  if something in them is. */
   tree(): Promise<TreeEntry[]>;
-  /** The other files in a folder. An empty path is the top level. */
+  /** The other files in a folder, and what isn't part of the vault. An empty path is the top level. */
   otherFiles(folder: string): Promise<TreeEntry[]>;
+  /** Adds something to the vault or removes it. Nothing on disk changes. */
+  setInVault(item: string, included: boolean): Promise<void>;
+  /** What was removed from the vault and still exists. */
+  removed(): Promise<string[]>;
   readNote(path: string): Promise<NoteText>;
   saveNote(path: string, text: string, format: TextFormat, base: string): Promise<SaveResult>;
   createNote(path: string, text: string): Promise<void>;

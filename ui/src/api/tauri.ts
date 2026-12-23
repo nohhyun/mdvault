@@ -51,6 +51,8 @@ function api(info: VaultInfo, onEvent: Api["onEvent"]): Api {
     saveSession: (session) => call("save_session", { session }),
     tree: () => call("tree"),
     otherFiles: (folder) => call("other_files", { folder }),
+    setInVault: (item, included) => call("set_in_vault", { item, included }),
+    removed: () => call("removed"),
     readNote: (note) => call("read_note", { note }),
     saveNote: (note, text, format, base) => call("save_note", { note, text, format, base }),
     createNote: (note, text) => call("create_note", { note, text }),

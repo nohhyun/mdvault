@@ -2,18 +2,18 @@
 
 mod disk;
 mod icloud;
-mod journal;
 mod memory;
 mod path;
 mod read_only;
+mod record;
 mod sys;
 mod watch;
 
 pub use disk::DiskStorage;
-pub use journal::{DiskJournal, JournalStore, MemoryJournal};
 pub use memory::MemoryStorage;
 pub use path::RelPath;
 pub use read_only::ReadOnlyStorage;
+pub use record::{DiskRecord, MemoryRecord, RecordStore};
 
 use std::any::Any;
 use std::io;
@@ -90,7 +90,7 @@ pub struct FileEntry {
     pub downloaded: bool,
 }
 
-/// What a folder holds directly, hidden items aside.
+/// What a folder holds directly.
 #[derive(Debug, Default)]
 pub struct Listing {
     /// Folders, and files of the kinds mdvault can show.
@@ -98,6 +98,8 @@ pub struct Listing {
     /// Names of all other files. Asking for more than their names is what makes listing a
     /// large folder slow. `stat` tells which of them count as files of the vault.
     pub others: Vec<String>,
+    /// Names of hidden folders. They are no valid paths, so nothing can be done with them.
+    pub hidden: Vec<String>,
 }
 
 /// Identifies the exact bytes of a file.

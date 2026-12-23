@@ -1,10 +1,13 @@
 //! Prints a note as HTML: cargo run --example render < note.md
-use mdvault_markdown::{LinkResolver, LinkStyle, RenderOptions, render};
+use mdvault_markdown::{LinkResolver, LinkStyle, RenderOptions, Target, render};
 
 struct Any;
 impl LinkResolver for Any {
-    fn resolve(&self, path: &str, _: LinkStyle) -> Option<String> {
-        (!path.contains("missing")).then(|| path.to_owned())
+    fn resolve(&self, path: &str, _: LinkStyle) -> Option<Target> {
+        (!path.contains("missing")).then(|| Target {
+            path: path.to_owned(),
+            removed: path.contains("removed"),
+        })
     }
 }
 

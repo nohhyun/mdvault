@@ -10,6 +10,7 @@ A small, offline Mac app for a folder of Markdown notes, built with Rust, Tauri 
 - Printing, with book-like typography.
 - Export to a web page, Word (which Google Docs opens), PDF and LaTeX.
 - Search across all notes, and a quick switcher.
+- Large folders open fast. Folders can be left out of the vault without touching them on disk.
 - Renaming or moving a note updates the links to it, and can be undone.
 - Notes stay plain files. If one changes on disk while you edit it, nothing is overwritten.
 - Offline, with no account or sync. mdvault goes online only when you choose Check for Updates….

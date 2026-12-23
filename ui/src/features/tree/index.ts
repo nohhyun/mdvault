@@ -1,6 +1,6 @@
 import type { TreeEntry } from "../../api";
 import { debounce, h } from "../../dom";
-import { baseName, type Feature, folderOf, title } from "../../workbench";
+import { baseName, type Feature, folderOf, type MenuItem, some, title } from "../../workbench";
 
 const ROW = 26;
 const order = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
@@ -14,13 +14,15 @@ interface Row {
 export const tree: Feature = ({ api, workbench }) => {
   /** By folder, as the core's index knows them. */
   const children = new Map<string, TreeEntry[]>();
-  /** The other files in folders that are open. The core only looks for them when asked. */
+  /** What else is in folders that are open: other files, and what isn't part of the vault.
+   *  The core only looks for them when asked. */
   const others = new Map<string, TreeEntry[]>();
   /** What to show in a folder, in order. Filled when first needed. */
   const sorted = new Map<string, TreeEntry[]>();
   const expanded = new Set<string>();
   /** The last request for each folder, so that a slow, older answer can't win. */
   const asked = new Map<string, symbol>();
+  const shown = { removed: false, hidden: false };
   let rows: Row[] = [];
   let selected: string | null = null;
 
@@ -32,7 +34,9 @@ export const tree: Feature = ({ api, workbench }) => {
     let list = sorted.get(folder);
     if (!list) {
       const rank = (e: TreeEntry) => (e.kind === "folder" ? 0 : 1);
-      list = [...(children.get(folder) ?? []), ...(others.get(folder) ?? [])];
+      const more = (others.get(folder) ?? []).filter(({ path, out }) =>
+        !workbench.files.has(path) && (out === "removed" || out === "hidden" ? shown[out] : true));
+      list = [...(children.get(folder) ?? []), ...more];
       list.sort((a, b) => rank(a) - rank(b) || order.compare(baseName(a.path), baseName(b.path)));
       sorted.set(folder, list);
     }
@@ -75,10 +79,11 @@ export const tree: Feature = ({ api, workbench }) => {
     inner.replaceChildren(...rows.slice(first, last).map(({ entry, depth }, i) => {
       const folder = entry.kind === "folder";
       const el = h("div.row", { title: entry.path, role: "treeitem" },
-        h("span.arrow", {}, folder ? (expanded.has(entry.path) ? "▾" : "▸") : ""),
+        h("span.arrow", {}, folder && entry.out !== "hidden" ? (expanded.has(entry.path) ? "▾" : "▸") : ""),
         h("span.name", {}, entry.kind === "markdown" ? title(entry.path) : baseName(entry.path)));
       if (!entry.downloaded) el.append(h("span.cloud", { title: "In iCloud, not downloaded" }, "☁"));
       el.classList.add(entry.kind);
+      el.classList.toggle("out", entry.out !== null);
       el.classList.toggle("selected", entry.path === selected);
       el.style.top = `${(first + i) * ROW}px`;
       el.style.paddingLeft = `${8 + depth * 14}px`;
@@ -90,12 +95,12 @@ export const tree: Feature = ({ api, workbench }) => {
 
   function activate(entry: TreeEntry, newTab = false) {
     selected = entry.path;
-    if (entry.kind === "folder") {
+    if (entry.kind === "folder" && entry.out !== "hidden") {
       if (!expanded.delete(entry.path)) expand(entry.path);
       layout();
     } else {
       draw();
-      void workbench.openFile({ path: entry.path, newTab });
+      if (!entry.out) void workbench.openFile({ path: entry.path, newTab });
     }
   }
 
@@ -113,21 +118,49 @@ export const tree: Feature = ({ api, workbench }) => {
 
   function menu(e: MouseEvent, entry?: TreeEntry) {
     const folder = !entry ? "" : entry.kind === "folder" ? entry.path : folderOf(entry.path);
-    const items = [
-      { label: "New Note", run: () => create("note", folder) },
-      { label: "New Folder", run: () => create("folder", folder) },
-    ];
-    if (entry) {
+    const items: MenuItem[] = [];
+    if (!entry?.out) {
       items.push(
-        { label: "Rename or Move…", run: () => workbench.run("rename", entry.path) },
-        { label: "Show in Finder", run: () => api.reveal(entry.path) },
-        { label: "Copy Path from Vault Root", run: () => navigator.clipboard.writeText(entry.path) },
-        { label: "Copy System Path", run: () => navigator.clipboard.writeText(`${api.info.root}/${entry.path}`) },
-        { label: "Move to Trash", run: () => remove(entry) },
+        { label: "New Note", run: () => create("note", folder) },
+        { label: "New Folder", run: () => create("folder", folder) },
       );
     }
+    if (entry && !entry.out) {
+      items.push(
+        { label: "Rename or Move…", run: () => workbench.run("rename", entry.path) },
+        { label: "Remove from Vault", run: () => removeFromVault(entry.path) },
+      );
+    } else if (entry && entry.out !== "hidden") {
+      items.push({ label: "Add to Vault", run: () => api.setInVault(entry.path, true) });
+    }
+    if (entry) {
+      if (entry.out !== "hidden") items.push({ label: "Show in Finder", run: () => api.reveal(entry.path) });
+      items.push(
+        { label: "Copy Path from Vault Root", run: () => navigator.clipboard.writeText(entry.path) },
+        { label: "Copy System Path", run: () => navigator.clipboard.writeText(`${api.info.root}/${entry.path}`) },
+      );
+    }
+    items.push(
+      { label: shown.removed ? "Hide Removed Items" : "Show Removed Items", run: () => toggle("removed"), apart: true },
+      { label: shown.hidden ? "Hide Hidden Folders" : "Show Hidden Folders", run: () => toggle("hidden") },
+    );
+    if (entry && !entry.out) items.push({ label: "Move to Trash", run: () => remove(entry), apart: true });
     workbench.contextMenu(e, items);
     e.stopPropagation();
+  }
+
+  function toggle(what: keyof typeof shown) {
+    shown[what] = !shown[what];
+    sorted.clear();
+    layout();
+  }
+
+  async function removeFromVault(path: string) {
+    if (!(await workbench.closeTabs(path))) return;
+    await api.setInVault(path, false);
+    workbench.notice("Removed from the vault. Nothing on disk changed.", {
+      action: { label: "Undo", run: () => void workbench.run("add-to-vault", path) },
+    });
   }
 
   async function create(what: "note" | "folder", folder: string) {
@@ -152,9 +185,12 @@ export const tree: Feature = ({ api, workbench }) => {
   }
 
   async function remove(entry: TreeEntry) {
+    const removed = (await api.removed()).filter((path) => path.startsWith(`${entry.path}/`));
+    const body = entry.kind === "folder" ? ["Everything in the folder goes with it."] : [];
+    if (removed.length > 0) body.push(`That includes what was removed from the vault: ${some(removed)}`);
     const answer = await workbench.ask({
       title: `Move “${baseName(entry.path)}” to the Trash?`,
-      body: entry.kind === "folder" ? ["Everything in the folder goes with it."] : [],
+      body,
       buttons: [{ id: "cancel", label: "Cancel" }, { id: "ok", label: "Move to Trash", primary: true }],
     });
     if (answer?.button === "ok") await api.trash(entry.path);
@@ -192,9 +228,7 @@ export const tree: Feature = ({ api, workbench }) => {
       else children.set(folder, [entry]);
     }
     layout();
-    for (const folder of ["", ...expanded]) {
-      if (!folder || workbench.files.has(folder)) void lookForOthers(folder);
-    }
+    for (const folder of ["", ...expanded]) void lookForOthers(folder);
   });
   const stale = new Set<string>();
   const lookAgain = debounce(50, () => {
@@ -213,6 +247,7 @@ export const tree: Feature = ({ api, workbench }) => {
     workbench.showPanel("tree");
     show(path, true);
   });
+  workbench.command("add-to-vault", { run: (path) => path && api.setInVault(path, true) });
   workbench.command("new-note", {
     keys: "mod+n",
     run: () => create("note", folderOf(workbench.active ?? "")),

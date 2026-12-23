@@ -3,7 +3,7 @@
 use crate::state::{AppState, OpenVault, Session};
 use mdvault_engine::*;
 use mdvault_storage::{
-    ContentHash, DiskJournal, DiskStorage, Error as StorageError, ReadOnlyStorage, RelPath, Storage,
+    ContentHash, DiskRecord, DiskStorage, Error as StorageError, ReadOnlyStorage, RelPath, Storage,
 };
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -78,6 +78,8 @@ pub struct VaultInfo {
     pub interrupted: Option<Interrupted>,
     /// Why the record of the last rename can't be read, if it can't.
     pub rename_problem: Option<String>,
+    /// Why the list of what was removed from the vault can't be read, if it can't.
+    pub choices_problem: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -100,6 +102,7 @@ fn path(path: &str) -> Reply<RelPath> {
 
 fn open(app: &AppHandle, state: &AppState, root: &Path) -> Reply<VaultInfo> {
     let root = root.canonicalize().map_err(Failure::other)?;
+    let mut choices_problem = None;
     let open = match state.find(&root) {
         Some(open) => open,
         None => {
@@ -115,14 +118,26 @@ fn open(app: &AppHandle, state: &AppState, root: &Path) -> Reply<VaultInfo> {
                 .join("journal")
                 .join(&name[..16])
                 .join("rename.json");
+            let choices = state
+                .data
+                .join("choices")
+                .join(format!("{}.json", &name[..16]));
+            let home = app.path().home_dir().and_then(|h| Ok(h.canonicalize()?));
+            let library = home.ok().and_then(|home| {
+                let library = home.join("Library");
+                RelPath::new(library.strip_prefix(&root).ok()?.to_str()?).ok()
+            });
             let target = app.clone();
             let vault = Vault::new(
                 storage,
-                Box::new(DiskJournal(journal)),
+                Box::new(DiskRecord(journal)),
+                Box::new(DiskRecord(choices)),
+                library,
                 Box::new(move |event| {
                     let _ = target.emit("vault", EventMessage { vault: id, event });
                 }),
             );
+            choices_problem = vault.read_choices().err();
             let open = Arc::new(OpenVault {
                 id,
                 root,
@@ -158,6 +173,7 @@ fn open(app: &AppHandle, state: &AppState, root: &Path) -> Reply<VaultInfo> {
         session: state.session(&open.root),
         interrupted,
         rename_problem,
+        choices_problem,
     })
 }
 
@@ -233,13 +249,30 @@ pub fn tree(state: State<AppState>, vault_id: u32) -> Reply<Vec<TreeEntry>> {
     Ok(vault(&state, vault_id)?.vault.tree())
 }
 
-/// The files in a folder that aren't part of `tree`. An empty path is the top level.
+/// What is in a folder that isn't part of `tree`. An empty path is the top level.
 #[tauri::command(async)]
 pub fn other_files(state: State<AppState>, vault_id: u32, folder: &str) -> Reply<Vec<TreeEntry>> {
     let folder = (!folder.is_empty()).then(|| path(folder)).transpose()?;
     Ok(vault(&state, vault_id)?
         .vault
         .other_files(folder.as_ref())?)
+}
+
+#[tauri::command(async)]
+pub fn set_in_vault(
+    state: State<AppState>,
+    vault_id: u32,
+    item: &str,
+    included: bool,
+) -> Reply<()> {
+    Ok(vault(&state, vault_id)?
+        .vault
+        .set_in_vault(&path(item)?, included)?)
+}
+
+#[tauri::command(async)]
+pub fn removed(state: State<AppState>, vault_id: u32) -> Reply<Vec<String>> {
+    Ok(vault(&state, vault_id)?.vault.removed())
 }
 
 #[tauri::command(async)]

@@ -1,7 +1,7 @@
 //! Working out what a rename changes. Nothing here writes to the vault.
 
 use crate::index::Index;
-use crate::resolve::WrittenAs;
+use crate::resolve::{Names, WrittenAs};
 use mdvault_storage::{ContentHash, FileKind, RelPath};
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
@@ -49,9 +49,16 @@ pub fn moved(path: &RelPath, from: &RelPath, to: &RelPath) -> RelPath {
 /// relative links inside it, and links the new name would capture.
 /// The index must know every file that a link in some note, or one to `to`, could mean.
 /// `moving` is what it knows at `from`, and `from` itself.
-pub fn plan(index: &Index, moving: &[(RelPath, FileKind)], from: &RelPath, to: &RelPath) -> Plan {
-    let before = &index.names;
+/// `before` is its names, together with the removed files that links name directly.
+pub fn plan(
+    index: &Index,
+    before: &Names,
+    moving: &[(RelPath, FileKind)],
+    from: &RelPath,
+    to: &RelPath,
+) -> Plan {
     let mut after = before.clone();
+    after.move_removed(from, to);
     for (path, kind) in moving {
         after.remove(path);
         after.insert(&moved(path, from, to), *kind);

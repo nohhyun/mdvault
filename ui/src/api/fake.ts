@@ -1,4 +1,4 @@
-import type { Api, ExportFile, Failure, Host, NoteMatches, NoteText, RenamePreview, VaultEvent, VaultInfo } from "./index";
+import type { Api, ExportFile, Failure, Host, NoteMatches, NoteText, RenamePreview, TreeEntry, VaultEvent, VaultInfo } from "./index";
 
 const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 
@@ -12,12 +12,15 @@ export class FakeVault implements Api {
   beforeSave: () => Promise<void> = async () => {};
   readonly info: VaultInfo;
   #handlers: ((event: VaultEvent) => void)[] = [];
+  /** Items that were removed, and all below them. */
+  #removed = new Set<string>();
   #plan: { from: string; to: string } | null = null;
 
   constructor(files: Record<string, string>, info: Partial<VaultInfo> = {}) {
     for (const [path, text] of Object.entries(files)) this.files.set(path, text);
     this.info = {
       id: 1, name: "sample", root: "/sample", readOnly: false, ready: true, interrupted: null, renameProblem: null,
+      choicesProblem: null,
       session: { tabs: [], active: null }, ...info,
     };
   }
@@ -51,14 +54,31 @@ export class FakeVault implements Api {
       for (let i = path.indexOf("/"); i >= 0; i = path.indexOf("/", i + 1)) folders.add(path.slice(0, i));
     }
     return [
-      ...[...folders].map((path) => ({ path, kind: "folder" as const, downloaded: true })),
+      ...[...folders].map((path) => ({ path, kind: "folder" as const, downloaded: true, out: null })),
       ...[...this.files.keys()].filter((path) => path.endsWith(".md"))
-        .map((path) => ({ path, kind: "markdown" as const, downloaded: true })),
+        .map((path) => ({ path, kind: "markdown" as const, downloaded: true, out: null })),
+    ].filter(({ path }) => !this.#isRemoved(path));
+  }
+  async otherFiles(folder: string): Promise<TreeEntry[]> {
+    const files = [...this.files.keys()].filter((path) => !path.endsWith(".md") && folderOf(path) === folder);
+    return [
+      ...files.filter((path) => !this.#removed.has(path)).map((path) => ({ path, kind: "other" as const, downloaded: true, out: null })),
+      ...[...this.#removed].filter((path) => folderOf(path) === folder).map((path) => ({
+        path, kind: this.files.has(path) ? "markdown" as const : "folder" as const, downloaded: true, out: "removed" as const,
+      })),
+      ...(folder ? [] : [{ path: ".git", kind: "folder" as const, downloaded: true, out: "hidden" as const }]),
     ];
   }
-  async otherFiles(folder: string) {
-    return [...this.files.keys()].filter((path) => !path.endsWith(".md") && folderOf(path) === folder)
-      .map((path) => ({ path, kind: "other" as const, downloaded: true }));
+  #isRemoved(path: string) {
+    return [...this.#removed].some((item) => path === item || path.startsWith(`${item}/`));
+  }
+  async setInVault(item: string, included: boolean) {
+    if (included) this.#removed.delete(item);
+    else this.#removed.add(item);
+    this.emit({ type: "treeChanged" });
+  }
+  async removed() {
+    return [...this.#removed];
   }
   async readNote(path: string): Promise<NoteText> {
     const text = this.#get(path);

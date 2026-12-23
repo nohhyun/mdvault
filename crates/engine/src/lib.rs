@@ -5,6 +5,7 @@
 mod index;
 mod refactor;
 mod resolve;
+mod scope;
 mod search;
 mod text;
 mod types;
@@ -30,6 +31,10 @@ pub enum Error {
     NotText(String),
     #[error("the record of the last rename can't be used: {0}")]
     Journal(String),
+    #[error("the list of what was removed from the vault could not be saved: {0}")]
+    Choices(std::io::Error),
+    #[error("{0} was removed from the vault")]
+    Removed(mdvault_storage::RelPath),
     #[error(
         "The last rename was interrupted. Undo it with File > Undo Last Rename, or reopen mdvault to finish it."
     )]

@@ -1,20 +1,14 @@
 import { describe, type RenameResult } from "../../api";
-import { baseName, type Feature, title } from "../../workbench";
+import { baseName, type Feature, some, title } from "../../workbench";
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** At most a few names, so the dialog stays readable. */
-function some(paths: string[]): string {
-  const shown = paths.slice(0, 5).join(", ");
-  return paths.length > 5 ? `${shown} and ${paths.length - 5} more` : shown;
-}
-
 /** Rename and move, with the links that point there. */
 export const rename: Feature = ({ api, documents, workbench }) => {
-  function report(done: string, result: RenameResult, undo: boolean) {
+  function report(done: string, result: RenameResult, undo: boolean, detail?: string) {
     const updated = result.updated.length > 0 ? ` and updated ${count(result.updated.length, "note")}` : "";
     const action = undo ? { label: "Undo", run: () => void workbench.run("undo-rename") } : undefined;
-    workbench.notice(`${done}${updated}.`, { action });
+    workbench.notice(`${done}${updated}.`, { action, detail });
     if (result.skipped.length > 0) {
       workbench.notice(
         `Links not updated in ${some(result.skipped)}, because the note changed or couldn't be written.`,
@@ -45,13 +39,16 @@ export const rename: Feature = ({ api, documents, workbench }) => {
       return;
     }
     const plan = await api.planRename(from, to);
-    if (plan.links + plan.unchecked.length + plan.unfixable.length > 0) {
+    const removed = await api.removed();
+    const inside = removed.filter((path) => path.startsWith(`${from}/`));
+    if (plan.links + plan.unchecked.length + plan.unfixable.length + inside.length > 0) {
       const body = [];
       if (plan.links > 0) {
         body.push(`${count(plan.links, "link")} in ${count(plan.notes.length, "note")} will be updated: ${some(plan.notes)}`);
       }
       if (plan.unfixable.length > 0) body.push(`These links can't be written with the new name and will break: ${some(plan.unfixable)}`);
       if (plan.unchecked.length > 0) body.push(`Links in these notes can't be checked, as they aren't downloaded or aren't UTF-8: ${some(plan.unchecked)}`);
+      if (inside.length > 0) body.push(`This moves too, but links in it aren't updated, as it was removed from the vault: ${some(inside)}`);
       const confirmed = await workbench.ask({
         title: `Rename to “${to}”?`,
         body,
@@ -60,7 +57,8 @@ export const rename: Feature = ({ api, documents, workbench }) => {
       if (confirmed?.button !== "ok") return;
       await documents.flush();
     }
-    report("Renamed", await api.applyRename(plan.id), true);
+    const unseen = removed.length > inside.length ? "Links in items removed from the vault weren't checked." : undefined;
+    report("Renamed", await api.applyRename(plan.id), true, unseen);
   }
 
   workbench.command("rename", { run });

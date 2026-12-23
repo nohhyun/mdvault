@@ -12,7 +12,7 @@ export async function finishedNote(api: Api, doc: Doc): Promise<HTMLElement> {
   const note = h("article");
   // Never attached to the page, so images don't load until something asks for them.
   note.innerHTML = await api.render(doc.path, doc.text);
-  for (const link of note.querySelectorAll<HTMLElement>("a.internal, a.unresolved")) {
+  for (const link of note.querySelectorAll<HTMLElement>("a.internal, a.removed, a.unresolved")) {
     const heading = link.dataset.path === undefined && link.dataset.at ? findHeading(note, link.dataset.at) : null;
     if (heading?.id) link.replaceWith(h("a", { href: `#${heading.id}` }, ...link.childNodes));
     else link.replaceWith(...link.childNodes);
