@@ -30,6 +30,13 @@ export async function typeset(root: HTMLElement, wanted: () => boolean, change: 
   if (wanted()) change(() => formulas.forEach(show));
 }
 
+/** In a form that Word's formulas can be made from. */
+export function toMathml(tex: string, displayMode: boolean): Element {
+  const el = document.createElement("div");
+  katex!.render(tex, el, { ...OPTIONS, output: "mathml", displayMode });
+  return el.querySelector("semantics")!.firstElementChild!;
+}
+
 function show(el: HTMLElement): void {
   const tex = el.textContent ?? "";
   const displayMode = el.classList.contains("math-display");

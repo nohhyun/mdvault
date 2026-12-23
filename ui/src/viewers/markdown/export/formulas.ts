@@ -1,0 +1,21 @@
+import type { ExportFormat } from "../../../api";
+import { toMathml } from "../math";
+import { toLatexMath } from "./latex-math";
+import { clean } from "./model";
+import { toWordMath } from "./word-math";
+
+/** Translates the typeset formulas. One that can't be is kept as source, with the reason in `data-problem`. */
+export function convertFormulas(note: HTMLElement, format: ExportFormat): void {
+  for (const el of note.querySelectorAll<HTMLElement>(".math[data-source]:not([data-problem])")) {
+    const display = el.classList.contains("math-display");
+    const tex = el.dataset.source!.slice(display ? 2 : 1, display ? -2 : -1);
+    try {
+      if (clean(tex) !== tex) throw new Error("a character that no file can have");
+      el.dataset.converted = format === "word" ? toWordMath(toMathml(tex, display)) : toLatexMath(tex);
+    } catch (e) {
+      const source = el.dataset.source!.replace(/\s+/g, " ");
+      const short = source.length > 40 ? `${source.slice(0, 40)}…` : source;
+      el.dataset.problem = `${short} can't be written for ${format === "word" ? "Word" : "LaTeX"} (${(e as Error).message})`;
+    }
+  }
+}

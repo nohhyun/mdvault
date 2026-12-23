@@ -1,4 +1,4 @@
-import { type Align, type Block, type Colored, COLORS, type Color, type Inline, plainText, room } from "./model";
+import { type Align, type Block, type Colored, COLORS, type Color, displayed, type Inline, plainText, room } from "./model";
 import { drawEmoji, emojiName, type Picture } from "./pictures";
 
 export interface Latex {
@@ -17,7 +17,7 @@ export function toLatex(blocks: Block[]): Latex {
 }
 
 const ESCAPES: Record<string, string> = { "\\": "\\textbackslash{}", "~": "\\textasciitilde{}", "^": "\\textasciicircum{}" };
-const escape = (text: string) => text.replace(/[\\{}$&#_%~^]/g, (c) => ESCAPES[c] ?? `\\${c}`);
+export const escape = (text: string) => text.replace(/[\\{}$&#_%~^]/g, (c) => ESCAPES[c] ?? `\\${c}`);
 
 const CJK = "\\p{Script=Hangul}\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\u3000-\\u303f\\uff00-\\uffef";
 /** Pictures: flags, keycaps, and whatever is drawn as an emoji, except the plain shapes and arrows that fonts have. */
@@ -26,6 +26,9 @@ const EMOJI = "\\p{RI}\\p{RI}|[0-9#*]\\ufe0f?\\u20e3|(?![\\u0000-\\u22ff\\u25a0-
 /** What the text font has. */
 const LATIN = "\\u0000-\\u024f\\u0300-\\u036f\\u1e00-\\u1eff\\u2010\\u2012-\\u2015\\u2018-\\u201e\\u2020-\\u2022\\u2026\\u2030\\u2039\\u203a\\u20ac\\u2122";
 const PIECES = new RegExp(`(?<emoji>${EMOJI})|(?<cjk>[${CJK}]+)|(?<latin>[${LATIN}]+)|(?<drop>[\\ufe00-\\ufe0f\\u200b-\\u200f\\u2060]+)|(?<symbol>.)`, "gsu");
+
+/** What needs no other font. */
+export const TEXT = new RegExp(`^[${CJK}${LATIN}]*$`, "u");
 
 const LIST_DEPTH = 4;
 
@@ -57,6 +60,8 @@ class Writer {
         if (only.length > 0 && only.every((part) => part.type === "picture")) {
           return `${pad}\\begin{center}\n${only.map((part) => `${pad}  ${this.inline([part])}\n`).join("")}${pad}\\end{center}\n\n`;
         }
+        const formula = displayed(block.content);
+        if (formula) return `${pad}\\begin{formula}${formula.code}\\end{formula}\n\n`;
         return `${pad}${this.inline(block.content)}\n\n`;
       }
       case "quote":
@@ -138,6 +143,8 @@ class Writer {
           const width = points > 200 ? "\\linewidth" : `${points.toFixed(0)}pt`;
           return `\\includegraphics[width=${width},height=0.7\\textheight,keepaspectratio]{${part.picture.name}}`;
         }
+        case "formula":
+          return `$${part.code}$`;
         case "footnote":
           return `\\footnote{${this.#argument(part.blocks)}}`;
       }
@@ -199,12 +206,12 @@ const COMMANDS: Record<Color, string> = {
 function preamble(body: string): string {
   const has = (text: string) => body.includes(text);
   const korean = new RegExp(`[${CJK}]`, "u").test(body);
-  const packages = ["microtype", "graphicx", "xcolor", "array", "booktabs", "longtable", "amssymb"];
+  const packages = ["microtype", "graphicx", "xcolor", "array", "booktabs", "longtable", "amsmath", "amssymb"];
   const parts = [`% Exported from mdvault. Typeset it with XeLaTeX.
 \\documentclass[11pt]{article}
 \\usepackage[letterpaper, top=1in, bottom=1.1in, left=1.2in, right=1.2in]{geometry}
-% Without its usual settings, which would turn straight quotes and dashes into others.
-\\usepackage[no-config]{fontspec}
+% Without its usual settings, which would turn straight quotes and dashes into others, and change digits in formulas.
+\\usepackage[no-config, no-math]{fontspec}
 \\usepackage{${packages.join(", ")}}
 `];
   if (has("\\sout{")) parts.push("\\usepackage[normalem]{ulem}\n");
@@ -229,6 +236,12 @@ function preamble(body: string): string {
   }
   if (has("\\includegraphics") || has("\\emoji{")) parts.push(`\\graphicspath{{${FOLDER}/}}\n`);
   if (has("\\emoji{")) parts.push("\\newcommand{\\emoji}[1]{\\raisebox{-0.2em}{\\includegraphics[height=1.1em]{#1}}}\n");
+  if (has("\\begin{formula}")) {
+    parts.push(`
+% A formula in lines of its own. Unlike \\[ \\], a long one goes on in the next line.
+\\newenvironment{formula}{\\begin{center}$\\displaystyle}{$\\end{center}}
+`);
+  }
   if (has("\\together{")) {
     parts.push(`
 % Goes on to the next page unless this many lines still fit, so that no heading is left behind.

@@ -39,7 +39,7 @@ drawings = re.findall(r'<div class="diagram"><svg.*?</svg>', page, re.S)
 expect("web page: diagrams are drawn", [] if len(drawings) == 2 and "여행" in drawings[0] else [len(drawings)])
 expect("web page: diagrams are only shapes and text", re.findall(r"<(?:a|image|style|script|foreignObject|animate)\b|\son\w+=|href", "".join(drawings)))
 expect("web page: needs nothing else", re.findall(r'(?:src|srcset)="(?!data:)[^"]*|<script|<link|url\((?!data:)[^)]*|vault:|data-path[^>]*', page))
-expect("web page: formulas are typeset, with their fonts", [] if (page.count('class="katex"'), page.count("url(data:font/woff2")) == (10, 20) else
+expect("web page: formulas are typeset, with their fonts", [] if (page.count('class="katex"'), page.count("url(data:font/woff2")) == (14, 20) else
        [(page.count('class="katex"'), page.count("url(data:font/woff2"))])
 expect("web page: a mistake stays as written, amounts aren't formulas", [t for t in [r"$\nope{1}$", "It costs $5-$10 or US$5 and US$6."] if t not in page])
 
@@ -54,8 +54,26 @@ expect("Word: the package is sound", bad + ([z.testzip()] if z.testzip() else []
 document = xml.fromstring(z.read("word/document.xml"))
 words = lambda root: "\n".join("".join(t.text or "" if t.tag == W + "t" else " " for t in p.iter() if t.tag in (W + "t", W + "br")) for p in root.iter(W + "p"))
 expect("Word: no words are missing", missing(words(document) + words(xml.fromstring(z.read("word/footnotes.xml")))))
-source = [r"$\frac{a}{b}$", r"$\nope{1}$", "$$ \\begin{aligned} f(x)", "$|v|$", "$5-$10"]
-expect("Word: formulas are kept as written", [t for t in source if t not in words(document)])
+refused = [r"$\nope{1}$", r"$\cancel{x}$", "$5-$10"]
+expect("Word: what can't be a formula is kept as written", [t for t in refused if t not in words(document)])
+# What each part of a formula holds, in the order that Word insists on. "+" is anything that can stand by itself.
+M = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
+holds = {"oMathPara": "oMath", "oMath": "+", "e": "+", "num": "+", "den": "+", "sub": "+", "sup": "+", "deg": "+", "lim": "+", "f": "fPr? num den",
+    "rad": "radPr? deg e", "sSup": "e sup", "sSub": "e sub", "sSubSup": "e sub sup", "nary": "naryPr sub sup e", "naryPr": "chr limLoc subHide? supHide?",
+    "d": "dPr e", "dPr": "begChr endChr", "m": "mPr mr+", "mPr": "plcHide mcs", "mcs": "mc+", "mc": "mcPr", "mcPr": "count mcJc", "mr": "e+", "eqArr": "e+",
+    "acc": "accPr e", "accPr": "chr", "bar": "barPr e", "barPr": "pos", "groupChr": "groupChrPr e", "groupChrPr": "chr pos vertJc", "borderBox": "e",
+    "limLow": "e lim", "limUpp": "e lim", "fPr": "type", "radPr": "degHide", "r": "rPr? w:rPr t", "rPr": "nor? scr? sty?"}
+alone = "f rad sSup sSub sSubSup nary d m eqArr acc bar groupChr borderBox limLow limUpp r".split()
+def misplaced(el):
+    names = "".join(c.tag.replace(M, "").replace(W, "w:") + " " for c in el)
+    rule = holds.get(el.tag.replace(M, ""), "")
+    pattern = f"(({'|'.join(alone)}) )*" if rule == "+" else "".join(re.sub(r"([\w:]+)", r"(\1 )", part) for part in rule.split())
+    return [] if re.fullmatch(pattern, names) else [(el.tag.replace(M, ""), names)]
+notes = xml.fromstring(z.read("word/footnotes.xml"))
+parts = [el for root in (document, notes) for el in root.iter() if el.tag.startswith(M)]
+expect("Word: formulas have the parts that Word expects", [p for el in parts for p in misplaced(el)])
+count = lambda tag: sum(el.tag == M + tag for el in parts)
+expect("Word: formulas are there", [] if (count("oMath"), count("oMathPara")) == (13, 5) else [(count("oMath"), count("oMathPara"))])
 links = {r.get("Id"): r.get("Target") for r in xml.fromstring(z.read("word/_rels/document.xml.rels"))}
 used = re.findall(rb'r:(?:id|embed)="([^"]+)', z.read("word/document.xml"))
 expect("Word: everything it refers to exists", [u for u in used if u.decode() not in links]
@@ -91,7 +109,9 @@ expect("latexpdf: text stays inside the margins", [(i + 1, p["left"], p["right"]
 
 # ---- LaTeX source, with only what was exported
 source = file["latex"]
-expect("latex: formulas are kept as written", [] if r"\$\textbackslash{}frac\{a\}\{b\}\$" in open(source).read() else ["missing"])
+tex = open(source).read()
+expect("latex: formulas are there, and what can't be is kept as written", [t for t in [r"$\frac{a}{b}$", r"\begin{formula}", r"\$\textbackslash{}nope", r"\$\textbackslash{}def\textbackslash{}x\{\textbackslash{}input"] if t not in tex])
+expect("latex: nothing in the note can read a file", re.findall(r"\\(?:input|def\\x)\b.*", tex))
 expect("latex: images are next to it", [] if len(glob.glob(f"{work}/out/latex-export-images/*.*")) >= 6 else ["missing"])
 run = subprocess.run(["/Library/TeX/texbin/xelatex", "-interaction=nonstopmode", "-halt-on-error", "-output-directory", work, os.path.basename(source)],
                      cwd=f"{work}/out", capture_output=True, text=True, errors="replace")
@@ -101,5 +121,6 @@ expect("latex: no character is left out", sorted(set(re.findall(r"Missing charac
 expect("latex: nothing sticks out", [x for x in re.findall(r"Overfull \\hbox \((\d+)\.", log) if int(x) > 5])
 
 report = open(f"{work}/vault/report.md").read().splitlines()
-expect("mistakes are reported after each export", [r for r in report if not re.search(r"Kept as source, because of mistakes: Line 3.*; Undefined control sequence: \\nope", r)])
+expect("mistakes are reported after each export", [r for r in report if not re.search(r"Kept as source: Line 3.*; Undefined control sequence: \\nope", r)])
+expect("so are formulas that Word and LaTeX can't have", [r for r in report if ("can't be written for" in r) != r.startswith(("word", "latex"))])
 sys.exit(failed)
