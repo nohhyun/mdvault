@@ -2,6 +2,18 @@
 
 What's under a version here becomes its release notes, on GitHub and inside mdvault.
 
+## 0.3.0-beta.3
+
+- Math: `$E = mc^2$` within a line and `$$…$$` on its own are typeset, on screen, in print and in every export. Word and LaTeX keep the source of a formula they can't have, and a notice says which.
+- Mermaid diagrams are drawn, on screen, in print and in every export.
+- Very large folders open much faster and use less memory.
+- Remove from Vault, in the tree's right-click menu, leaves a file or folder out without touching it on disk. Show Removed Items brings it back into view, with Add to Vault.
+- Folders that programs fill, such as `node_modules`, are left out by themselves. They are shown dimmed and can be added.
+- Show Hidden Folders, in the same menu, shows folders such as `.git`. They can't be added.
+- The same menu copies the path of a file or folder.
+- Go to File and link suggestions no longer offer files that mdvault can't show, such as Word files, unless a note links to them.
+- A note that ends in a long table no longer jumps when it is shown again.
+
 ## 0.3.0-beta.2
 
 - Check for Updates… says so in a green box if you are on the latest version.
