@@ -24,7 +24,7 @@ async function connect(): Promise<Host> {
     const { connectFake, FakeVault, sample } = await import("./api/fake");
     // `#welcome.md` opens that note right away.
     const active = decodeURIComponent(location.hash.slice(1)) || null;
-    const session = { tabs: active ? [active] : [], active };
+    const session = { tabs: active ? [active] : [], active, onlyNotes: false };
     return connectFake(new FakeVault(sample, { session }));
   }
   return (await import("./api/tauri")).connect();

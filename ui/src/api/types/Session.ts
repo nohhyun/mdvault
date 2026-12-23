@@ -3,4 +3,8 @@
 /**
  * What the window had open, kept per vault.
  */
-export type Session = { tabs: Array<string>, active: string | null, };
+export type Session = { tabs: Array<string>, active: string | null, 
+/**
+ * The tree leaves out files that aren't notes.
+ */
+onlyNotes: boolean, };

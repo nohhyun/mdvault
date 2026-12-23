@@ -98,8 +98,9 @@ export class Workbench extends Emitter<Events> {
   #left = h("aside.left", {}, this.#leftTabs);
   #right = h("aside.right", { hidden: true });
   #status = h("div.status");
+  #onlyNotes = false;
   #saveSession = debounce(300, () => {
-    const session = { tabs: this.#tabs.map((t) => t.path), active: this.active };
+    const session = { tabs: this.#tabs.map((t) => t.path), active: this.active, onlyNotes: this.#onlyNotes };
     this.api.saveSession(session).catch(() => {});
   });
 
@@ -158,12 +159,23 @@ export class Workbench extends Emitter<Events> {
   /** Called once, after features are registered. */
   async start(ctx: AppContext, features: Feature[]): Promise<void> {
     this.#ctx = ctx;
+    this.#onlyNotes = this.api.info.session.onlyNotes;
     for (const feature of features) feature(ctx);
     await this.refreshTree();
     const { tabs, active } = this.api.info.session;
     this.#tabs = tabs.map((path) => ({ path }));
     if (active !== null && tabs.includes(active)) await this.openFile({ path: active });
     else await this.#show(-1);
+  }
+
+  /** Whether the tree leaves out files that aren't notes. Remembered for each vault. */
+  get onlyNotes(): boolean {
+    return this.#onlyNotes;
+  }
+
+  set onlyNotes(on: boolean) {
+    this.#onlyNotes = on;
+    this.#saveSession();
   }
 
   get active(): string | null {

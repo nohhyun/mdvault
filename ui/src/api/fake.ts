@@ -21,7 +21,7 @@ export class FakeVault implements Api {
     this.info = {
       id: 1, name: "sample", root: "/sample", readOnly: false, ready: true, interrupted: null, renameProblem: null,
       choicesProblem: null,
-      session: { tabs: [], active: null }, ...info,
+      session: { tabs: [], active: null, onlyNotes: false }, ...info,
     };
   }
 

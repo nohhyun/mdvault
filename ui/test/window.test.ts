@@ -190,15 +190,40 @@ it("removes from the vault and adds back", async () => {
   click("Show Removed Items");
   expect(names()).toEqual(["x", "y", "a", "r.zip"]);
   expect(menuOn("x")).toEqual([
-    "Add to Vault", "Show in Finder", "Copy Path from Vault Root", "Copy System Path", "Hide Removed Items", "Show Hidden Folders",
+    "Add to Vault", "Show in Finder", "Copy Path from Vault Root", "Copy System Path", "Show Only Notes", "Hide Removed Items", "Show Hidden Folders",
   ]);
   click("Show Hidden Folders");
-  expect(menuOn(".git")).toEqual(["Copy Path from Vault Root", "Copy System Path", "Hide Removed Items", "Hide Hidden Folders"]);
+  expect(menuOn(".git")).toEqual(["Copy Path from Vault Root", "Copy System Path", "Show Only Notes", "Hide Removed Items", "Hide Hidden Folders"]);
   click("Hide Hidden Folders");
 
   click("Undo");
   await tick();
   expect(menuOn("x")).toContain("Remove from Vault");
+});
+
+it("shows only notes, and remembers that", async () => {
+  const names = () => [...document.querySelectorAll(".row .name")].map((el) => el.textContent);
+  const choose = (label: string) => {
+    document.querySelector(".tree")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    click(label);
+  };
+  vault.writeOutside("main.go", "");
+  vault.writeOutside("pic.png", "");
+  await tick();
+  expect(names()).toEqual(["x", "y", "a", "main.go", "pic.png", "r.zip"]);
+  const saved = vi.spyOn(vault, "saveSession");
+  choose("Show Only Notes");
+  expect(names()).toEqual(["x", "y", "a"]);
+  await vi.waitFor(() => expect(saved).toHaveBeenLastCalledWith(expect.objectContaining({ onlyNotes: true })));
+
+  document.body.innerHTML = '<div id="app"></div>';
+  vault.info.session = { tabs: [], active: null, onlyNotes: true };
+  workbench = new Workbench(document.getElementById("app")!, connectFake(vault), vault, documents, {});
+  await workbench.start({ api: vault, documents, workbench }, [tree]);
+  await tick();
+  expect(names()).toEqual(["x", "y", "a"]);
+  choose("Show All Files");
+  expect(names()).toEqual(["x", "y", "a", "main.go", "pic.png", "r.zip"]);
 });
 
 it("says what a rename or the Trash does to removed items", async () => {

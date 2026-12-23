@@ -35,8 +35,9 @@ export const tree: Feature = ({ api, workbench }) => {
     if (!list) {
       const rank = (e: TreeEntry) => (e.kind === "folder" ? 0 : 1);
       const more = (others.get(folder) ?? []).filter(({ path, out }) =>
-        !workbench.files.has(path) && (out === "removed" || out === "hidden" ? shown[out] : true));
-      list = [...(children.get(folder) ?? []), ...more];
+        !workbench.files.has(path) && (out === "removed" || out === "hidden" ? shown[out] : !out || !workbench.onlyNotes));
+      list = [...(children.get(folder) ?? []), ...more]
+        .filter(({ kind }) => !workbench.onlyNotes || kind === "folder" || kind === "markdown");
       list.sort((a, b) => rank(a) - rank(b) || order.compare(baseName(a.path), baseName(b.path)));
       sorted.set(folder, list);
     }
@@ -141,7 +142,8 @@ export const tree: Feature = ({ api, workbench }) => {
       );
     }
     items.push(
-      { label: shown.removed ? "Hide Removed Items" : "Show Removed Items", run: () => toggle("removed"), apart: true },
+      { label: workbench.onlyNotes ? "Show All Files" : "Show Only Notes", run: toggleNotes, apart: true },
+      { label: shown.removed ? "Hide Removed Items" : "Show Removed Items", run: () => toggle("removed") },
       { label: shown.hidden ? "Hide Hidden Folders" : "Show Hidden Folders", run: () => toggle("hidden") },
     );
     if (entry && !entry.out) items.push({ label: "Move to Trash", run: () => remove(entry), apart: true });
@@ -151,6 +153,12 @@ export const tree: Feature = ({ api, workbench }) => {
 
   function toggle(what: keyof typeof shown) {
     shown[what] = !shown[what];
+    sorted.clear();
+    layout();
+  }
+
+  function toggleNotes() {
+    workbench.onlyNotes = !workbench.onlyNotes;
     sorted.clear();
     layout();
   }

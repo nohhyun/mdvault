@@ -11,11 +11,13 @@ use ts_rs::TS;
 
 /// What the window had open, kept per vault.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 #[ts(export)]
 pub struct Session {
     pub tabs: Vec<String>,
     pub active: Option<String>,
+    /// The tree leaves out files that aren't notes.
+    pub only_notes: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
