@@ -56,7 +56,6 @@ const TEXTS = words("text textrm textbf textit textsf texttt textnormal");
 const SIZES = words("big Big bigg Bigg bigl Bigl biggl Biggl bigr Bigr biggr Biggr bigm Bigm biggm Biggm");
 const DELIMITERS = new Set([..."()[]|/.<>", ...words(`{ } | langle rangle lvert rvert lVert rVert vert Vert lfloor rfloor lceil
   rceil lbrace rbrace lbrack rbrack backslash uparrow downarrow updownarrow Uparrow Downarrow Updownarrow`)]);
-/** `align` isn't here because of its numbers. */
 const ENVIRONMENTS: Record<string, string> = {
   array: "array", matrix: "matrix", pmatrix: "pmatrix", bmatrix: "bmatrix", Bmatrix: "Bmatrix", vmatrix: "vmatrix", Vmatrix: "Vmatrix",
   smallmatrix: "smallmatrix", cases: "cases", aligned: "aligned", gathered: "gathered",

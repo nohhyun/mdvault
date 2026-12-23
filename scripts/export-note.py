@@ -27,6 +27,7 @@ out = ["# Export & Test: 100% of_it #1\n", text(90) + "\n", "![A picture](pic.pn
     "$$\n\\begin{aligned}\nf(x) &= \\sum_{n=0}^{\\infty} \\frac{x^n}{n!} \\\\\n     &= \\int_0^1 \\sqrt{x^2 + 1}\\,dx\n\\end{aligned}\n$$\n",
     "$$" + " + ".join(f"a_{{{i}}} x^{{{i}}}" for i in range(40)) + "$$\n",
     "- item $x_i$\n\n  $$\\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}$$\n\n| Rule | Formula |\n|--|--|\n| norm | $\\|v\\|$ |\n\n> Quoted $y$[^m]\n\n[^m]: Footnote $z^2$.\n",
+    r"$$\begin{align} p &= q + r \nonumber \\ &= s \end{align}$$" + "\n",
     "## The table\n", "| Name | Nights | Price | Notes |\n|:--|--:|:-:|:--|\n" + "\n".join(
         f"| row{i}x | {i} | ${i * 37:,} | {text(4 + i % 17)} |" for i in range(60)) + "\n",
     "| School | Admit | " + " | ".join("CS CompE EE ME Aero Civil Chem EBME Math Physics Arch Design".split()) + " |\n" + "|--" * 14 + "|\n"

@@ -173,10 +173,25 @@ it("Word: common formulas", async () => {
 });
 
 it("Word: refuses a formula with anything it would lose", async () => {
-  for (const tex of ["\\text{a\uffff}", "\\cancel{x}", "x + \\color{red}y", "\\phantom{x}", "x\\tag{1}", "\\begin{array}{c|c}a&b\\end{array}", "\\Large x", "a \\& b", "\\rule{1em}{1em}", "\\underrightarrow{ab}", "\\begin{align}a\\end{align}"]) {
+  for (const tex of ["\\text{a\uffff}", "\\cancel{x}", "x + \\color{red}y", "\\phantom{x}", "x\\tag{1}", "\\begin{array}{c|c}a&b\\end{array}", "\\Large x", "a \\& b", "\\rule{1em}{1em}", "\\underrightarrow{ab}", "\\begin{align}a\\tag{1}\\end{align}", "\\begin{equation}a\\tag{1}\\end{equation}"]) {
     const el = await converted(tex, "word", display);
     expect(el.dataset.converted, tex).toBeUndefined();
     expect(el.dataset.problem, tex).toMatch(/can't be written for Word \(/);
+  }
+});
+
+it("LaTeX and Word have numbered equations without the numbers", async () => {
+  const align = "\\begin{align}a&=b\\nonumber\\\\nonumber&=c\\end{align}";
+  const code = async (tex: string) => (await converted(tex, "latex", display)).dataset.converted?.replace(/ +/g, " ").trim();
+  expect(await code(align)).toBe("\\begin{aligned}a&=b \\\\ nonumber&=c\\end{aligned}");
+  expect(await code("\\begin{gather}a\\\\b\\end{gather}")).toBe("\\begin{gathered}a\\\\ b\\end{gathered}");
+  expect(await code("\\begin{equation}\\begin{split}a&=b\\end{split}\\end{equation}")).toBe("{\\begin{aligned}a&=b\\end{aligned}}");
+  expect(await code("\\begin{equation*}a\\end{equation*}")).toBe("{a}");
+  expect(await word(align)).toBe("<m:eqArr><m:e>a&#38;=b</m:e><m:e>nonumber&#38;=c</m:e></m:eqArr>");
+  expect(await word("\\begin{gather}a\\\\b\\end{gather}")).toMatch(/<m:mr><m:e>a<\/m:e><\/m:mr><m:mr><m:e>b<\/m:e><\/m:mr><\/m:m>$/);
+  expect(await word("\\begin{equation}a=b\\end{equation}")).toBe("a=b");
+  for (const tex of ["\\begin{align}a\\tag{1}\\end{align}", "\\begin{equation}a\\tag{1}\\end{equation}"]) {
+    expect((await converted(tex, "latex", display)).dataset.problem, tex).toMatch(/can't be written for LaTeX \(\\tag\)$/);
   }
 });
 

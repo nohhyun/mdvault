@@ -39,7 +39,7 @@ drawings = re.findall(r'<div class="diagram"><svg.*?</svg>', page, re.S)
 expect("web page: diagrams are drawn", [] if len(drawings) == 2 and "여행" in drawings[0] else [len(drawings)])
 expect("web page: diagrams are only shapes and text", re.findall(r"<(?:a|image|style|script|foreignObject|animate)\b|\son\w+=|href", "".join(drawings)))
 expect("web page: needs nothing else", re.findall(r'(?:src|srcset)="(?!data:)[^"]*|<script|<link|url\((?!data:)[^)]*|vault:|data-path[^>]*', page))
-expect("web page: formulas are typeset, with their fonts", [] if (page.count('class="katex"'), page.count("url(data:font/woff2")) == (14, 20) else
+expect("web page: formulas are typeset, with their fonts", [] if (page.count('class="katex"'), page.count("url(data:font/woff2")) == (15, 20) else
        [(page.count('class="katex"'), page.count("url(data:font/woff2"))])
 expect("web page: a mistake stays as written, amounts aren't formulas", [t for t in [r"$\nope{1}$", "It costs $5-$10 or US$5 and US$6."] if t not in page])
 
@@ -73,7 +73,7 @@ notes = xml.fromstring(z.read("word/footnotes.xml"))
 parts = [el for root in (document, notes) for el in root.iter() if el.tag.startswith(M)]
 expect("Word: formulas have the parts that Word expects", [p for el in parts for p in misplaced(el)])
 count = lambda tag: sum(el.tag == M + tag for el in parts)
-expect("Word: formulas are there", [] if (count("oMath"), count("oMathPara")) == (13, 5) else [(count("oMath"), count("oMathPara"))])
+expect("Word: formulas are there", [] if (count("oMath"), count("oMathPara")) == (14, 6) else [(count("oMath"), count("oMathPara"))])
 links = {r.get("Id"): r.get("Target") for r in xml.fromstring(z.read("word/_rels/document.xml.rels"))}
 used = re.findall(rb'r:(?:id|embed)="([^"]+)', z.read("word/document.xml"))
 expect("Word: everything it refers to exists", [u for u in used if u.decode() not in links]
@@ -110,7 +110,7 @@ expect("latexpdf: text stays inside the margins", [(i + 1, p["left"], p["right"]
 # ---- LaTeX source, with only what was exported
 source = file["latex"]
 tex = open(source).read()
-expect("latex: formulas are there, and what can't be is kept as written", [t for t in [r"$\frac{a}{b}$", r"\begin{formula}", r"\$\textbackslash{}nope", r"\$\textbackslash{}def\textbackslash{}x\{\textbackslash{}input"] if t not in tex])
+expect("latex: formulas are there, and what can't be is kept as written", [t for t in [r"$\frac{a}{b}$", r"\begin{formula}", r"\begin{aligned}p &= q", r"\$\textbackslash{}nope", r"\$\textbackslash{}def\textbackslash{}x\{\textbackslash{}input"] if t not in tex])
 expect("latex: nothing in the note can read a file", re.findall(r"\\(?:input|def\\x)\b.*", tex))
 expect("latex: images are next to it", [] if len(glob.glob(f"{work}/out/latex-export-images/*.*")) >= 6 else ["missing"])
 run = subprocess.run(["/Library/TeX/texbin/xelatex", "-interaction=nonstopmode", "-halt-on-error", "-output-directory", work, os.path.basename(source)],
