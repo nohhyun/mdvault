@@ -1,4 +1,4 @@
-import { type Block, COLORS, type Inline, type Style } from "./model";
+import { type Block, COLORS, displayed, type Inline, type Style } from "./model";
 import type { Picture } from "./pictures";
 
 export interface Part {
@@ -9,7 +9,8 @@ export interface Part {
 }
 
 const SPACES = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
-  + 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+  + 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
+  + 'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"';
 const RELATIONS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
 const HEADER = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 
@@ -20,7 +21,7 @@ const LINE = PAGE.width - 2 * PAGE.sides;
 const TEXT_FONT = "Georgia";
 const CODE_FONT = "Courier New";
 
-const escape = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+export const escape = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const size = (points: number) => `<w:sz w:val="${points * 2}"/><w:szCs w:val="${points * 2}"/>`;
 const font = (name: string) => `<w:rFonts w:ascii="${name}" w:hAnsi="${name}" w:cs="${name}"/>`;
 
@@ -101,8 +102,10 @@ class Writer {
       switch (block.type) {
         case "heading":
           return this.paragraph(this.inline(block.content), `Heading${Math.max(1, block.level - this.shift)}`, indented);
-        case "paragraph":
-          return this.paragraph(this.inline(block.content), style, indented);
+        case "paragraph": {
+          const text = this.inline(block.content);
+          return this.paragraph(displayed(block.content) ? `<m:oMathPara>${text}</m:oMathPara>` : text, style, indented);
+        }
         case "quote":
           return this.blocks(block.blocks, { style: "Quote", indent: indent + 500, level });
         case "code":
@@ -157,6 +160,7 @@ class Writer {
           return `<w:hyperlink r:id="${this.#relate("hyperlink", part.href, true)}">${this.inline(part.content, more, room)
             .replaceAll("<w:r><w:rPr>", '<w:r><w:rPr><w:rStyle w:val="Hyperlink"/>')}</w:hyperlink>`;
         case "picture": return this.#picture(part.picture, part.alt, room);
+        case "formula": return `<m:oMath>${part.code}</m:oMath>`;
         case "footnote": return this.#footnote(part.blocks);
       }
     }).join("");

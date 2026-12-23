@@ -20,10 +20,14 @@ out = ["# Export & Test: 100% of_it #1\n", text(90) + "\n", "![A picture](pic.pn
     "```mermaid\nflowchart TD\n" + "\n".join(f"  n{i} --> n{i + 1}" for i in range(30)) + "\n```\n",
     "```mermaid\nsequenceDiagram\n  Alice->>Bob: x\n  mistake here\n```\n",
     # The test looks at this section by itself, up to the next heading.
-    "## Formulas with $E = mc^2$\n", r"Inline $\frac{a}{b}$, $\text{velocityword} \le 5$ and a mistake $\nope{1}$." + "\n", "It costs $5-$10 or US$5 and US$6.\n",
+    "## Formulas with $E = mc^2$\n", r"Inline $\frac{a}{b}$, $\text{velocityword} \le 5$ and a mistake $\nope{1}$." + "\n",
+    r"Not in Word or LaTeX: $\cancel{x}$ and $\def\x{\input{/etc/hosts}}z$." + "\n",
+    r"$$\left\{ \hat x, \overline{ab}, \mathbf{v} \in \mathbb{R}^n \middle| \lim_{n \to \infty} \sin^2 n \right\} \xrightarrow{f} \begin{cases} \sqrt[3]{x} & \text{if 속도 $} > 0 \\ \binom{n}{k} & \text{else} \end{cases}$$".replace(" $}", "}") + "\n",
+    r"$$\begin{pmatrix} a_{11} & \cdots & a_{1n} \\ \vdots & \ddots & \vdots \\ a_{m1} & \cdots & a_{mn} \end{pmatrix} \quad \underbrace{a + b}_{c} \quad \boxed{\oint_C f}$$" + "\n", "It costs $5-$10 or US$5 and US$6.\n",
     "$$\n\\begin{aligned}\nf(x) &= \\sum_{n=0}^{\\infty} \\frac{x^n}{n!} \\\\\n     &= \\int_0^1 \\sqrt{x^2 + 1}\\,dx\n\\end{aligned}\n$$\n",
     "$$" + " + ".join(f"a_{{{i}}} x^{{{i}}}" for i in range(40)) + "$$\n",
     "- item $x_i$\n\n  $$\\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}$$\n\n| Rule | Formula |\n|--|--|\n| norm | $\\|v\\|$ |\n\n> Quoted $y$[^m]\n\n[^m]: Footnote $z^2$.\n",
+    r"$$\begin{align} p &= q + r \nonumber \\ &= s \end{align}$$" + "\n",
     "## The table\n", "| Name | Nights | Price | Notes |\n|:--|--:|:-:|:--|\n" + "\n".join(
         f"| row{i}x | {i} | ${i * 37:,} | {text(4 + i % 17)} |" for i in range(60)) + "\n",
     "| School | Admit | " + " | ".join("CS CompE EE ME Aero Civil Chem EBME Math Physics Arch Design".split()) + " |\n" + "|--" * 14 + "|\n"

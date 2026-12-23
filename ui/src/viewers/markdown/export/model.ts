@@ -46,6 +46,8 @@ export type Inline =
   | { type: "break" }
   | { type: "link"; href: string; content: Inline[] }
   | { type: "picture"; picture: Picture; alt: string }
+  /** `code` is written for the file it goes into. `display`: in a line of its own, if it's alone in a paragraph. */
+  | { type: "formula"; code: string; display: boolean; source: string }
   | { type: "footnote"; blocks: Block[] };
 
 export const COLORS: Record<Color, { classes: string[]; light: string; dark: string }> = {
@@ -84,6 +86,12 @@ class Reader {
     };
     for (const node of parent.childNodes) {
       if (!(node instanceof HTMLElement) || !BLOCKS.has(node.tagName)) {
+        const [formula] = node instanceof HTMLElement && node.dataset.converted !== undefined ? this.#inline(node, {}) : [];
+        if (formula?.type === "formula" && formula.display) {
+          flush();
+          out.push({ type: "paragraph", content: [formula] });
+          continue;
+        }
         loose.push(...this.#inline(node, {}));
         continue;
       }
@@ -144,6 +152,9 @@ class Reader {
       const picture = this.pictures.get(node);
       return picture ? [{ type: "picture", picture, alt: node.alt }] : [];
     }
+    if (node.dataset.converted !== undefined) {
+      return [{ type: "formula", code: node.dataset.converted, display: node.classList.contains("math-display"), source: node.dataset.source! }];
+    }
     if (node.dataset.source) return [{ type: "text", text: clean(node.dataset.source).replace(/\s+/g, " "), ...style }];
     if (node.tagName === "BR") return [{ type: "break" }];
     if (node.tagName === "INPUT") return [];
@@ -181,7 +192,7 @@ function address(href: string): string | null {
 
 /** Without characters that aren't allowed in XML, and have no meaning in a document. */
 // eslint-disable-next-line no-control-regex
-const clean = (text: string) => text.replace(/[\0-\x08\x0b\x0c\x0e-\x1f\x7f\ufeff\ufffe\uffff]/g, "");
+export const clean = (text: string) => text.replace(/[\0-\x08\x0b\x0c\x0e-\x1f\x7f\ufeff\ufffe\uffff]/g, "");
 
 /** Without spaces at the start, the end, around line breaks, or doubled between two parts. */
 function tidy(content: Inline[]): Inline[] {
@@ -228,7 +239,14 @@ function codeLines(pre: Element): Colored[][] {
 }
 
 export const plainText = (content: Inline[]): string => content.map((part) =>
-  part.type === "text" ? part.text : part.type === "link" ? plainText(part.content) : part.type === "break" ? "\n" : "").join("");
+  part.type === "text" ? part.text : part.type === "link" ? plainText(part.content) : part.type === "break" ? "\n"
+    : part.type === "formula" ? part.source : "").join("");
+
+/** The formula, if it has the paragraph for itself. */
+export function displayed(content: Inline[]): (Inline & { type: "formula" }) | undefined {
+  const [formula, ...rest] = content;
+  return formula?.type === "formula" && formula.display && rest.length === 0 ? formula : undefined;
+}
 
 /** Korean and emoji take about twice the room. */
 export const room = (text: string) => [...text].reduce((sum, c) => sum + (c > "\u1100" && !/[\u2010-\u2bff]/.test(c) ? 1.8 : 1), 0);
