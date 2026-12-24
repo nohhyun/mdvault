@@ -2,6 +2,10 @@
 
 What's under a version here becomes its release notes, on GitHub and inside mdvault.
 
+## 0.3.0-beta.4
+
+- Show Only Notes, in the tree's right-click menu, hides every file that isn't a note, and folders such as `node_modules`. The files stay in the vault. It is remembered for each vault.
+
 ## 0.3.0-beta.3
 
 - Math: `$E = mc^2$` within a line and `$$…$$` on its own are typeset, on screen, in print and in every export. Word and LaTeX keep the source of a formula they can't have, and a notice says which.
